@@ -27,23 +27,39 @@ interface ModalState {
   errorItem: TaskErrorItem | null;
 }
 
+type Theme = 'light' | 'dark';
+
+const THEME_STORAGE_KEY = 'markboard-theme';
+
+function readStoredTheme(): Theme {
+  try {
+    const stored = localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark') {
+      return stored;
+    }
+  } catch {
+    // Si localStorage no está disponible, se usa el tema por defecto.
+  }
+  return 'dark';
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ProjectListComponent, KanbanBoardComponent, TaskModalComponent, PromptModalComponent],
   template: `
-    <div class="flex h-screen flex-col bg-neutral-50 text-neutral-900">
+    <div class="flex h-screen flex-col bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <header
-        class="flex shrink-0 items-center gap-3 border-b border-neutral-200 bg-white px-4 py-3"
+        class="flex shrink-0 items-center gap-3 border-b border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-neutral-900"
       >
         <h1 class="text-lg font-bold tracking-tight">MarkBoard</h1>
 
         <div class="min-w-0 flex-1">
           @if (rootDir(); as dir) {
-            <p class="truncate text-sm text-neutral-500" [title]="dir">{{ dir }}</p>
+            <p class="truncate text-sm text-neutral-500 dark:text-neutral-400" [title]="dir">{{ dir }}</p>
           } @else {
-            <p class="text-sm text-neutral-400">Sin carpeta raíz seleccionada</p>
+            <p class="text-sm text-neutral-400 dark:text-neutral-500">Sin carpeta raíz seleccionada</p>
           }
         </div>
 
@@ -57,7 +73,7 @@ interface ModalState {
         </button>
         <button
           type="button"
-          class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+          class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
           [disabled]="loading()"
           (click)="rescan()"
         >
@@ -73,17 +89,27 @@ interface ModalState {
         </button>
         <button
           type="button"
-          class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+          class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
           [disabled]="!canOpenPrompt()"
           (click)="openPrompt()"
         >
           Generar prompt
         </button>
+        <button
+          type="button"
+          class="rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
+          [attr.aria-label]="theme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+          [title]="theme() === 'dark' ? 'Tema oscuro activo: cambiar a claro' : 'Tema claro activo: cambiar a oscuro'"
+          (click)="toggleTheme()"
+        >
+          <span aria-hidden="true">{{ theme() === 'dark' ? '☀' : '☾' }}</span>
+          <span class="ml-1">{{ theme() === 'dark' ? 'Claro' : 'Oscuro' }}</span>
+        </button>
       </header>
 
       @if (error(); as err) {
         <div
-          class="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+          class="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
           role="alert"
         >
           <span class="min-w-0 truncate">{{ err.message }}</span>
@@ -95,7 +121,7 @@ interface ModalState {
 
       @if (watcherError(); as watcherMessage) {
         <div
-          class="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+          class="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
           role="alert"
         >
           <span class="min-w-0 truncate">{{ watcherMessage }}</span>
@@ -110,9 +136,9 @@ interface ModalState {
       }
 
       <div class="flex min-h-0 flex-1">
-        <aside class="flex w-72 shrink-0 flex-col border-r border-neutral-200 bg-white">
+        <aside class="flex w-72 shrink-0 flex-col border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
           <div
-            class="shrink-0 border-b border-neutral-200 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500"
+            class="shrink-0 border-b border-neutral-200 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:text-neutral-400"
           >
             Proyectos
           </div>
@@ -123,9 +149,9 @@ interface ModalState {
           @if (rootDir() === null) {
             <div class="flex h-full flex-col items-center justify-center gap-3 text-center">
               <p class="text-lg font-semibold">Elige una carpeta raíz</p>
-              <p class="max-w-md text-sm text-neutral-500">
+              <p class="max-w-md text-sm text-neutral-500 dark:text-neutral-400">
                 Cada subcarpeta que contenga un archivo
-                <code class="rounded bg-neutral-100 px-1">project.md</code> se tratará como un
+                <code class="rounded bg-neutral-100 px-1 dark:bg-neutral-800 dark:text-neutral-200">project.md</code> se tratará como un
                 proyecto.
               </p>
               <button
@@ -140,11 +166,11 @@ interface ModalState {
           } @else if (projectCount() === 0) {
             <div class="flex h-full flex-col items-center justify-center gap-3 text-center">
               <p class="text-lg font-semibold">No se detectaron proyectos</p>
-              <p class="max-w-md text-sm text-neutral-500">
+              <p class="max-w-md text-sm text-neutral-500 dark:text-neutral-400">
                 Cada subcarpeta de la carpeta raíz que contenga un archivo
-                <code class="rounded bg-neutral-100 px-1">project.md</code> se tratará como un
+                <code class="rounded bg-neutral-100 px-1 dark:bg-neutral-800 dark:text-neutral-200">project.md</code> se tratará como un
                 proyecto. Crea una subcarpeta con su
-                <code class="rounded bg-neutral-100 px-1">project.md</code> y pulsa «Reescanear».
+                <code class="rounded bg-neutral-100 px-1 dark:bg-neutral-800 dark:text-neutral-200">project.md</code> y pulsa «Reescanear».
               </p>
             </div>
           } @else {
@@ -196,8 +222,15 @@ export class AppComponent implements OnInit, OnDestroy {
   /** Última tarea abierta/actualmente seleccionada en el tablero. */
   readonly lastOpenedTaskId = signal<string | null>(null);
 
+  /** Tema activo de la interfaz (arranca en oscuro salvo preferencia guardada). */
+  readonly theme = signal<Theme>(readStoredTheme());
+
   private readonly unlisteners: UnlistenFn[] = [];
   private destroyed = false;
+
+  constructor() {
+    this.applyTheme(this.theme());
+  }
 
   ngOnInit(): void {
     void this.store.init();
@@ -270,6 +303,23 @@ export class AppComponent implements OnInit, OnDestroy {
 
   clearWatcherError(): void {
     this.store.clearWatcherError();
+  }
+
+  toggleTheme(): void {
+    const next: Theme = this.theme() === 'dark' ? 'light' : 'dark';
+    this.theme.set(next);
+    this.applyTheme(next);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // Si localStorage no está disponible, el tema sigue activo en memoria.
+    }
+  }
+
+  private applyTheme(theme: Theme): void {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+    }
   }
 
   private registerListener(start: () => Promise<UnlistenFn>): void {

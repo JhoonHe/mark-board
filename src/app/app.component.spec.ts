@@ -235,6 +235,8 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
   let fixture: ComponentFixture<AppComponent>;
 
   beforeEach(async () => {
+    localStorage.clear();
+    document.documentElement.classList.remove('dark');
     ipc = makeIpcMock();
 
     await TestBed.configureTestingModule({
@@ -969,5 +971,78 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('T-001');
     expect(fixture.nativeElement.textContent).toContain('Tarea de ejemplo');
+  });
+
+  describe('tema claro/oscuro', () => {
+    function createFixtureWithStoredTheme(stored: string | null): ComponentFixture<AppComponent> {
+      localStorage.clear();
+      document.documentElement.classList.remove('dark');
+      if (stored !== null) {
+        localStorage.setItem('markboard-theme', stored);
+      }
+      ipc.getAppConfig.mockResolvedValue(makeConfig());
+      ipc.scanWorkspace.mockResolvedValue([]);
+      const themedFixture = TestBed.createComponent(AppComponent);
+      themedFixture.detectChanges();
+      return themedFixture;
+    }
+
+    it('arranca en oscuro por defecto y alterna entre oscuro y claro guardando en localStorage', async () => {
+      fixture.destroy();
+      const themed = createFixtureWithStoredTheme(null);
+      await flushAsync();
+      themed.detectChanges();
+
+      expect(document.documentElement.classList.contains('dark')).toBe(true);
+      const toLight = themed.nativeElement.querySelector(
+        'button[aria-label="Cambiar a tema claro"]',
+      ) as HTMLButtonElement | null;
+      expect(toLight).not.toBeNull();
+      expect(toLight?.textContent).toContain('Claro');
+
+      toLight!.click();
+      themed.detectChanges();
+
+      expect(document.documentElement.classList.contains('dark')).toBe(false);
+      expect(localStorage.getItem('markboard-theme')).toBe('light');
+      const toDark = themed.nativeElement.querySelector(
+        'button[aria-label="Cambiar a tema oscuro"]',
+      ) as HTMLButtonElement | null;
+      expect(toDark).not.toBeNull();
+      expect(toDark?.textContent).toContain('Oscuro');
+
+      toDark!.click();
+      themed.detectChanges();
+
+      expect(document.documentElement.classList.contains('dark')).toBe(true);
+      expect(localStorage.getItem('markboard-theme')).toBe('dark');
+      themed.destroy();
+    });
+
+    it('restaura la preferencia clara guardada al iniciar', async () => {
+      fixture.destroy();
+      const themed = createFixtureWithStoredTheme('light');
+      await flushAsync();
+      themed.detectChanges();
+
+      expect(document.documentElement.classList.contains('dark')).toBe(false);
+      expect(
+        themed.nativeElement.querySelector('button[aria-label="Cambiar a tema oscuro"]'),
+      ).not.toBeNull();
+      themed.destroy();
+    });
+
+    it('restaura la preferencia oscura guardada al iniciar', async () => {
+      fixture.destroy();
+      const themed = createFixtureWithStoredTheme('dark');
+      await flushAsync();
+      themed.detectChanges();
+
+      expect(document.documentElement.classList.contains('dark')).toBe(true);
+      expect(
+        themed.nativeElement.querySelector('button[aria-label="Cambiar a tema claro"]'),
+      ).not.toBeNull();
+      themed.destroy();
+    });
   });
 });

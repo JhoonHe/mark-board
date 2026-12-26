@@ -27,21 +27,21 @@ const PREVIEW_PLACEHOLDER = 'La vista previa aparece aquí';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 dark:bg-black/60"
       (click)="close.emit()"
     >
       <div
-        class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
+        class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-neutral-900 dark:ring-1 dark:ring-neutral-800"
         role="dialog"
         aria-modal="true"
         aria-label="Generar prompt"
         (click)="onDialogClick($event)"
       >
-        <header class="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3">
-          <h2 class="text-base font-semibold text-neutral-900">Generar prompt</h2>
+        <header class="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3 dark:border-neutral-800">
+          <h2 class="text-base font-semibold text-neutral-900 dark:text-neutral-100">Generar prompt</h2>
           <button
             type="button"
-            class="rounded-md px-2 py-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+            class="rounded-md px-2 py-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
             aria-label="Cerrar"
             (click)="close.emit()"
           >
@@ -52,7 +52,7 @@ const PREVIEW_PLACEHOLDER = 'La vista previa aparece aquí';
         <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
           @if (error(); as err) {
             <div
-              class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+              class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
               role="alert"
             >
               <span class="font-mono text-xs">{{ err.code }}</span>
@@ -62,10 +62,10 @@ const PREVIEW_PLACEHOLDER = 'La vista previa aparece aquí';
 
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="flex flex-col gap-1">
-              <span class="text-sm font-medium text-neutral-700">Plantilla</span>
+              <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Plantilla</span>
               <select
                 name="templateId"
-                class="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
                 [value]="selectedTemplateId() ?? ''"
                 [disabled]="loading() || templates().length === 0"
                 (change)="onTemplateChange($event)"
@@ -82,10 +82,10 @@ const PREVIEW_PLACEHOLDER = 'La vista previa aparece aquí';
             </label>
 
             <label class="flex flex-col gap-1">
-              <span class="text-sm font-medium text-neutral-700">Tarea</span>
+              <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Tarea</span>
               <select
                 name="taskId"
-                class="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
                 [value]="selectedTaskId() ?? ''"
                 [disabled]="tasks().length === 0"
                 (change)="onTaskChange($event)"
@@ -104,13 +104,13 @@ const PREVIEW_PLACEHOLDER = 'La vista previa aparece aquí';
 
           @if (manualVariables().length > 0) {
             <div class="flex flex-col gap-3">
-              <h3 class="text-sm font-semibold text-neutral-700">Variables</h3>
+              <h3 class="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Variables</h3>
               @for (name of manualVariables(); track name) {
                 <label class="flex flex-col gap-1">
-                  <span class="font-mono text-xs text-neutral-600">{{ variableLabel(name) }}</span>
+                  <span class="font-mono text-xs text-neutral-600 dark:text-neutral-400">{{ variableLabel(name) }}</span>
                   <input
                     type="text"
-                    class="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                    class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
                     [attr.name]="name"
                     [value]="valueFor(name)"
                     (input)="onValueInput(name, $event)"
@@ -121,23 +121,23 @@ const PREVIEW_PLACEHOLDER = 'La vista previa aparece aquí';
           }
 
           <div class="flex flex-col gap-1">
-            <span class="text-sm font-medium text-neutral-700">Vista previa</span>
+            <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Vista previa</span>
             <pre
-              class="max-h-[40vh] overflow-auto whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-800"
+              class="max-h-[40vh] overflow-auto whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-800 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200"
             >{{ previewText() }}</pre>
           </div>
         </div>
 
-        <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-neutral-200 px-5 py-3">
+        <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-neutral-200 px-5 py-3 dark:border-neutral-800">
           @if (copied()) {
-            <span class="text-sm font-medium text-green-700" role="status">Copiado</span>
+            <span class="text-sm font-medium text-green-700 dark:text-green-400" role="status">Copiado</span>
           }
           @if (rendering()) {
-            <span class="text-xs text-neutral-500">Renderizando…</span>
+            <span class="text-xs text-neutral-500 dark:text-neutral-400">Renderizando…</span>
           }
           <button
             type="button"
-            class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
+            class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
             (click)="close.emit()"
           >
             Cerrar

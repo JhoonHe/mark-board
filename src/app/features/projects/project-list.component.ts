@@ -32,23 +32,20 @@ const STATUSES: StatusBadge[] = [
       @for (project of projects(); track project.id) {
         <button
           type="button"
-          class="mb-1 flex w-full flex-col gap-1 rounded-lg border px-3 py-2 text-left transition-colors"
-          [class.border-blue-500]="isActive(project)"
-          [class.bg-blue-50]="isActive(project)"
-          [class.border-neutral-200]="!isActive(project)"
-          [class.hover:bg-neutral-50]="!isActive(project)"
+          class="mb-1 flex w-full flex-col gap-1 rounded-lg border px-3 py-2 text-left text-neutral-900 transition-colors dark:text-neutral-100"
+          [class]="itemClasses(project)"
           (click)="selectProject(project.id)"
         >
           <div class="flex items-center justify-between gap-2">
             <span class="truncate text-sm font-medium" [title]="project.nombre">
               {{ project.nombre }}
             </span>
-            <span class="shrink-0 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
+            <span class="shrink-0 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
               {{ totalCount(project) }}
             </span>
           </div>
 
-          <div class="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-neutral-500">
+          <div class="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
             @for (status of statuses; track status.key) {
               <span>{{ status.label }}: {{ project.taskCounts[status.field] }}</span>
             }
@@ -56,7 +53,7 @@ const STATUSES: StatusBadge[] = [
 
           @if (project.errorCount > 0 || project.projectFileError !== null) {
             <span
-              class="inline-flex items-center gap-1 text-xs font-medium text-red-600"
+              class="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400"
               [title]="errorReason(project)"
             >
               <span aria-hidden="true">⚠</span>{{ errorReason(project) }}
@@ -64,7 +61,7 @@ const STATUSES: StatusBadge[] = [
           }
         </button>
       } @empty {
-        <p class="px-2 py-3 text-sm text-neutral-500">Sin proyectos.</p>
+        <p class="px-2 py-3 text-sm text-neutral-500 dark:text-neutral-400">Sin proyectos.</p>
       }
     </nav>
   `,
@@ -78,6 +75,12 @@ export class ProjectListComponent {
 
   isActive(project: ProjectSummary): boolean {
     return this.selectedProjectId() === project.id;
+  }
+
+  itemClasses(project: ProjectSummary): string {
+    return this.isActive(project)
+      ? 'border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-950/50'
+      : 'border-neutral-200 hover:bg-neutral-50 dark:border-neutral-800 dark:hover:bg-neutral-800/60';
   }
 
   totalCount(project: ProjectSummary): number {

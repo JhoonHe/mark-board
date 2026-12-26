@@ -52,21 +52,21 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 dark:bg-black/60"
       (click)="close.emit()"
     >
       <div
-        class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
+        class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-neutral-900 dark:ring-1 dark:ring-neutral-800"
         role="dialog"
         aria-modal="true"
         [attr.aria-label]="title()"
         (click)="onDialogClick($event)"
       >
-        <header class="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3">
-          <h2 class="text-base font-semibold text-neutral-900">{{ title() }}</h2>
+        <header class="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3 dark:border-neutral-800">
+          <h2 class="text-base font-semibold text-neutral-900 dark:text-neutral-100">{{ title() }}</h2>
           <button
             type="button"
-            class="rounded-md px-2 py-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+            class="rounded-md px-2 py-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
             aria-label="Cerrar"
             (click)="close.emit()"
           >
@@ -77,17 +77,17 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
         <div class="min-h-0 flex-1 overflow-y-auto p-5">
           @if (mode() === 'raw') {
             <div class="flex flex-col gap-3">
-              <div class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              <div class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
                 {{ errorMessage() }}
               </div>
               <pre
-                class="max-h-[55vh] overflow-auto whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-800"
+                class="max-h-[55vh] overflow-auto whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-800 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200"
               >{{ rawContent() }}</pre>
             </div>
           } @else {
             <form class="flex flex-col gap-4" (submit)="save()">
               @if (mode() === 'edit') {
-                <div class="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
+                <div class="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-600 dark:border-neutral-700 dark:bg-neutral-800/60 dark:text-neutral-300">
                   <p>ID: <span class="font-mono">{{ task()?.id }}</span></p>
                   <p>Ruta: <span class="font-mono">{{ task()?.ruta }}</span></p>
                   <p>EOL: <span class="font-mono">{{ task()?.eol }}</span> · BOM:
@@ -96,17 +96,17 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
               }
 
               @if (error(); as err) {
-                <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="alert">
+                <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200" role="alert">
                   {{ err.message }}
                 </div>
               }
 
               @if (conflict(); as c) {
-                <div class="flex flex-col gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
+                <div class="flex flex-col gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800/70 dark:bg-red-950/40 dark:text-red-200" role="alert">
                   <span>Conflicto: {{ c.message }}</span>
                   <button
                     type="button"
-                    class="self-start rounded-md border border-red-300 bg-white px-3 py-1 font-medium text-red-700 hover:bg-red-100"
+                    class="self-start rounded-md border border-red-300 bg-white px-3 py-1 font-medium text-red-700 hover:bg-red-100 dark:border-red-700 dark:bg-red-900/40 dark:text-red-200 dark:hover:bg-red-900/70"
                     (click)="reloadFromDisk()"
                   >
                     Recargar desde disco
@@ -115,21 +115,21 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
               }
 
               <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium text-neutral-700">Título</span>
+                <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Título</span>
                 <input
                   type="text"
                   name="titulo"
-                  class="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                  class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
                   [value]="titulo()"
                   (input)="onTitulo($event)"
                 />
               </label>
 
               <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium text-neutral-700">Estado</span>
+                <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Estado</span>
                 <select
                   name="estado"
-                  class="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                  class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
                   [value]="estado()"
                   (change)="onEstado($event)"
                 >
@@ -140,10 +140,10 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
               </label>
 
               <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium text-neutral-700">Prioridad</span>
+                <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Prioridad</span>
                 <select
                   name="prioridad"
-                  class="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                  class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
                   [value]="prioridad()"
                   (change)="onPrioridad($event)"
                 >
@@ -154,11 +154,11 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
               </label>
 
               <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium text-neutral-700">Cuerpo</span>
+                <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Cuerpo</span>
                 <textarea
                   name="body"
                   rows="10"
-                  class="resize-y rounded-md border border-neutral-300 px-3 py-2 font-mono text-sm"
+                  class="resize-y rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
                   [placeholder]="bodyPlaceholder()"
                   [value]="body()"
                   (input)="onBody($event)"
@@ -169,10 +169,10 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
         </div>
 
         @if (mode() !== 'raw') {
-          <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-neutral-200 px-5 py-3">
+          <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-neutral-200 px-5 py-3 dark:border-neutral-800">
             <button
               type="button"
-              class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
+              class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
               (click)="close.emit()"
             >
               Cancelar
