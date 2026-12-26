@@ -4,6 +4,8 @@
 //! `docs/architecture.md`). Los enums se serializan con sus literales exactos
 //! (`snake_case`), tal y como los espera el frontend.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Estado de una tarea en el tablero Kanban.
@@ -169,4 +171,26 @@ pub struct UpdateTaskInput {
     pub estado: Option<TaskStatus>,
     pub prioridad: Option<TaskPriority>,
     pub body: Option<String>,
+}
+
+/// Resumen de una plantilla de prompt (`_plantillas/*.md`), Fase 3.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateSummary {
+    /// Nombre de archivo sin `.md` (identificador de plantilla).
+    pub id: String,
+    pub file_name: String,
+    /// Variables `{{nombre}}` detectadas, en orden de primera aparición y sin duplicados.
+    pub variables: Vec<String>,
+}
+
+/// Entrada para renderizar un prompt resolviendo variables de plantilla.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenderPromptInput {
+    pub project_id: String,
+    pub task_id: String,
+    pub template_id: String,
+    /// Valores de las variables personalizadas (clave = nombre de variable).
+    pub values: HashMap<String, String>,
 }

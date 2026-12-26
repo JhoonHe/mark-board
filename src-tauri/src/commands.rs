@@ -16,11 +16,12 @@ use crate::error::AppError;
 use crate::frontmatter;
 use crate::fs_utils;
 use crate::models::{
-    AppConfig, CreateTaskInput, ProjectSummary, ProjectTasksResult, TaskItem, TaskPriority,
-    TaskStatus, UiPrefs, UpdateTaskInput, UpdateTaskStatusInput,
+    AppConfig, CreateTaskInput, ProjectSummary, ProjectTasksResult, RenderPromptInput, TaskItem,
+    TaskPriority, TaskStatus, TemplateSummary, UiPrefs, UpdateTaskInput, UpdateTaskStatusInput,
 };
 use crate::scanner;
 use crate::surgical_edit::{self, TaskPatch};
+use crate::templates;
 use crate::AppState;
 
 // --- Configuración -------------------------------------------------------
@@ -270,6 +271,66 @@ pub fn read_task_raw_impl(
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+// --- Plantillas y prompts (Fase 3) ---------------------------------------
+
+pub fn list_templates_impl(state: &AppState) -> Result<Vec<TemplateSummary>, AppError> {
+    match state.config.root_dir.as_deref() {
+        Some(root) => Ok(templates::scan_templates(Path::new(root))),
+        None => Ok(Vec::new()),
+    }
+}
+
+pub fn render_prompt_impl(
+    state: &AppState,
+    input: RenderPromptInput,
+) -> Result<String, AppError> {
+    let root_dir = state
+        .config
+        .root_dir
+        .as_deref()
+        .ok_or_else(|| AppError::NotFound {
+            target: "workspace".to_string(),
+        })?;
+
+    if !templates::validate_template_id(&input.template_id) {
+        return Err(AppError::NotFound {
+            target: "template".to_string(),
+        });
+    }
+    let template_path = Path::new(root_dir)
+        .join("_plantillas")
+        .join(format!("{}.md", input.template_id));
+    if !template_path.is_file() {
+        return Err(AppError::NotFound {
+            target: "template".to_string(),
+        });
+    }
+
+    let project = state
+        .index
+        .projects
+        .iter()
+        .find(|p| p.dir_name == input.project_id)
+        .ok_or_else(|| AppError::NotFound {
+            target: "project".to_string(),
+        })?;
+
+    let task = project
+        .tasks
+        .iter()
+        .find(|t| t.id == input.task_id)
+        .ok_or_else(|| AppError::NotFound {
+            target: "task".to_string(),
+        })?;
+
+    let text = fs::read_to_string(&template_path).map_err(|e| AppError::IoError {
+        path: template_path.display().to_string(),
+        reason: e.to_string(),
+    })?;
+
+    templates::render_template(&text, &project.summary(), task, &input.values)
+}
+
 // --- Wrappers IPC --------------------------------------------------------
 
 #[tauri::command]
@@ -356,6 +417,21 @@ pub fn read_task_raw(
 ) -> Result<String, AppError> {
     let guard = lock(&state)?;
     read_task_raw_impl(&guard, &project_id, &ruta)
+}
+
+#[tauri::command]
+pub fn list_templates(state: State<'_, Mutex<AppState>>) -> Result<Vec<TemplateSummary>, AppError> {
+    let guard = lock(&state)?;
+    list_templates_impl(&guard)
+}
+
+#[tauri::command]
+pub fn render_prompt(
+    state: State<'_, Mutex<AppState>>,
+    input: RenderPromptInput,
+) -> Result<String, AppError> {
+    let guard = lock(&state)?;
+    render_prompt_impl(&guard, input)
 }
 
 // --- Helpers -------------------------------------------------------------

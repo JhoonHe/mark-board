@@ -16,6 +16,7 @@ pub mod fs_utils;
 pub mod models;
 pub mod scanner;
 pub mod surgical_edit;
+pub mod templates;
 
 /// TTL de las entradas de `SelfWriteCache` (5 s), usado en Fase 4 (Regla 9).
 pub const SELF_WRITE_TTL: Duration = Duration::from_secs(5);
@@ -91,6 +92,8 @@ pub fn run() {
             commands::update_task_status,
             commands::update_task,
             commands::read_task_raw,
+            commands::list_templates,
+            commands::render_prompt,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
