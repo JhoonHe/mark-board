@@ -80,7 +80,16 @@ pub fn run() {
                     projects: Vec::new(),
                 },
             };
+            let root_dir = config.root_dir.clone();
             let _ = app.manage(Mutex::new(AppState::new(config, index)));
+
+            let manager = watcher::WatcherManager::new();
+            if let Some(root) = root_dir.as_deref() {
+                if let Err(message) = manager.start(Path::new(root), app.handle().clone()) {
+                    watcher::emit_watcher_error(app.handle(), message);
+                }
+            }
+            let _ = app.manage(manager);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

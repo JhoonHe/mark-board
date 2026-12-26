@@ -346,8 +346,25 @@ pub fn set_root_dir(
     path: String,
 ) -> Result<AppConfig, AppError> {
     let config_dir = resolve_config_dir(&app)?;
-    let mut guard = lock(&state)?;
-    set_root_dir_impl(&mut guard, &config_dir, &path)
+    let config = {
+        let mut guard = lock(&state)?;
+        let config = set_root_dir_impl(&mut guard, &config_dir, &path)?;
+        drop(guard);
+        config
+    };
+
+    // Reiniciar el watcher fuera del lock de `AppState` para evitar deadlocks.
+    if let Some(root) = config.root_dir.as_deref() {
+        let restart_result = match app.try_state::<crate::watcher::WatcherManager>() {
+            Some(manager) => manager.restart(Path::new(root), app.clone()),
+            None => Err("el gestor del watcher no está registrado".to_string()),
+        };
+        if let Err(message) = restart_result {
+            crate::watcher::emit_watcher_error(&app, message);
+        }
+    }
+
+    Ok(config)
 }
 
 #[tauri::command]

@@ -2,24 +2,149 @@
 //! procesamiento de lotes de cambios externos para el watcher (Fase 4,
 //! §6.2 y §6.3 de `docs/architecture.md`).
 //!
-//! En esta tarea (`T-017`) todavía no se arranca el debouncer ni se emiten
-//! eventos Tauri reales (eso se hace en `T-018`).
+//! Incluye la integración Tauri del debouncer (T-018): creación del debouncer,
+//! gestión del watcher activo y emisión de eventos (`markboard://workspace-changed`
+//! y `markboard://watcher-error`).
 
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
-use notify_debouncer_mini::DebouncedEventBatch;
+use notify::{RecommendedWatcher, RecursiveMode};
+use notify_debouncer_mini::{
+    new_debouncer, DebounceEventHandler, DebounceEventResult, DebouncedEventBatch, Debouncer,
+};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::AppError;
 use crate::fs_utils::sha256_hex;
-use crate::models::{WorkspaceChangeKind, WorkspaceChangedPayload};
+use crate::models::{
+    WatcherErrorPayload, WorkspaceChangeKind, WorkspaceChangedPayload, WATCHER_ERROR_EVENT,
+    WORKSPACE_CHANGED_EVENT,
+};
 use crate::scanner::{self, ProjectIndex, WorkspaceIndex};
 use crate::AppState;
 
-/// Debounce usado por el watcher cuando se conecte el debouncer (Fase 4).
+/// Debounce usado por el watcher (Fase 4, §6.1 de `docs/architecture.md`).
 pub const DEBOUNCE_TIMEOUT: Duration = Duration::from_millis(250);
+
+/// Crea el debouncer de `notify` con debounce de 250 ms y registra `root` en
+/// modo recursivo. Acepta un callback genérico (sin `AppHandle`) para poder
+/// probarlo con un canal `std::sync::mpsc`.
+pub fn create_debouncer<H>(
+    root: &Path,
+    handler: H,
+) -> Result<Debouncer<RecommendedWatcher>, notify::Error>
+where
+    H: DebounceEventHandler,
+{
+    let mut debouncer = new_debouncer(DEBOUNCE_TIMEOUT, handler)?;
+    debouncer
+        .watcher()
+        .watch(root, RecursiveMode::Recursive)?;
+    Ok(debouncer)
+}
+
+/// Emite `markboard://watcher-error` con el mensaje indicado.
+pub fn emit_watcher_error(app: &AppHandle, message: impl Into<String>) {
+    let _ = app.emit(
+        WATCHER_ERROR_EVENT,
+        WatcherErrorPayload {
+            message: message.into(),
+        },
+    );
+}
+
+/// Procesa un lote del debouncer: bloquea `AppState` solo durante
+/// `process_batch`, suelta el guard y después emite el evento Tauri.
+fn handle_debounce_event(app: &AppHandle, result: DebounceEventResult) {
+    let batch = match result {
+        Ok(batch) => batch,
+        Err(err) => {
+            emit_watcher_error(app, format!("error del watcher: {err}"));
+            return;
+        }
+    };
+
+    let outcome: Result<Option<WorkspaceChangedPayload>, String> = {
+        let state = app.state::<Mutex<AppState>>();
+        let processed = match state.lock() {
+            Ok(mut guard) => process_batch(&mut guard, batch).map_err(|err| err.to_string()),
+            Err(_) => Err("el estado global está bloqueado (mutex envenenado)".to_string()),
+        };
+        processed
+    };
+
+    match outcome {
+        Ok(Some(payload)) => {
+            let _ = app.emit(WORKSPACE_CHANGED_EVENT, payload);
+        }
+        Ok(None) => {}
+        Err(message) => emit_watcher_error(app, message),
+    }
+}
+
+/// Gestiona la instancia activa del watcher para poder arrancarlo, reemplazarlo
+/// al cambiar `rootDir` y soltar el `Debouncer` anterior sin tocar `AppState`.
+pub struct WatcherManager {
+    debouncer: Mutex<Option<Debouncer<RecommendedWatcher>>>,
+}
+
+impl WatcherManager {
+    pub fn new() -> Self {
+        Self {
+            debouncer: Mutex::new(None),
+        }
+    }
+
+    /// Arranca un watcher recursivo sobre `root` y reemplaza al anterior.
+    /// Si falla la creación, suelta cualquier watcher previo y devuelve error.
+    pub fn start(&self, root: &Path, app: AppHandle) -> Result<(), String> {
+        let created = create_debouncer(root, move |event| handle_debounce_event(&app, event));
+
+        match created {
+            Ok(debouncer) => {
+                let mut slot = self
+                    .debouncer
+                    .lock()
+                    .map_err(|_| "el watcher está bloqueado (mutex envenenado)".to_string())?;
+                let previous = slot.replace(debouncer);
+                drop(slot);
+                drop(previous);
+                Ok(())
+            }
+            Err(err) => {
+                self.stop();
+                Err(format!(
+                    "no se pudo iniciar el watcher en '{}': {err}",
+                    root.display()
+                ))
+            }
+        }
+    }
+
+    /// Alias semántico para reiniciar el watcher con una nueva raíz.
+    pub fn restart(&self, root: &Path, app: AppHandle) -> Result<(), String> {
+        self.start(root, app)
+    }
+
+    /// Suelta el `Debouncer` activo (detiene el watcher) si existe.
+    pub fn stop(&self) {
+        if let Ok(mut slot) = self.debouncer.lock() {
+            let previous = slot.take();
+            drop(slot);
+            drop(previous);
+        }
+    }
+}
+
+impl Default for WatcherManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// Carpetas de ruido cuyo contenido debe ignorarse por completo.
 pub const IGNORED_DIRS: &[&str] = &[".git", "node_modules", "target", "dist"];

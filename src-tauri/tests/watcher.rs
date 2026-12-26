@@ -1,10 +1,11 @@
-//! Pruebas de integración de Fase 4 (tarea T-017): supresión de eco con
-//! `SelfWriteCache`, actualización incremental del índice en memoria y
-//! reescaneo completo sobre carpetas temporales reales.
+//! Pruebas de integración de Fase 4 (tareas T-017 y T-018): supresión de eco
+//! con `SelfWriteCache`, actualización incremental del índice en memoria,
+//! reescaneo completo y debouncer real sobre carpetas temporales.
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use markboard_lib::commands;
@@ -14,9 +15,11 @@ use markboard_lib::models::{
     WorkspaceChangeKind,
 };
 use markboard_lib::scanner::{scan_workspace, WorkspaceIndex};
-use markboard_lib::watcher::{process_batch, process_paths, process_rescan};
+use markboard_lib::watcher::{create_debouncer, process_batch, process_paths, process_rescan};
 use markboard_lib::{AppState, SELF_WRITE_TTL};
-use notify_debouncer_mini::{DebouncedEvent, DebouncedEventBatch, DebouncedEventKind};
+use notify_debouncer_mini::{
+    DebounceEventResult, DebouncedEvent, DebouncedEventBatch, DebouncedEventKind,
+};
 
 /// Escribe `content` en `root/<rel>`, creando los directorios intermedios.
 fn write(root: &Path, rel: &str, content: &str) -> PathBuf {
@@ -504,4 +507,72 @@ fn process_rescan_without_root_clears_index() {
             projects: Vec::new()
         }
     );
+}
+
+#[test]
+fn real_debouncer_delivers_external_task_write_and_updates_index() {
+    let root = tempfile::tempdir().unwrap();
+    write(root.path(), "proyecto/project.md", "---\nnombre: Proyecto\n---\n");
+    write(
+        root.path(),
+        "proyecto/tasks/T-001-base.md",
+        &task_content(
+            "T-001",
+            "Base",
+            "pendiente",
+            "media",
+            "## Objetivo\nbase\n",
+        ),
+    );
+
+    let mut state = state_for(root.path());
+    let (tx, rx) = mpsc::channel::<DebounceEventResult>();
+    let debouncer = create_debouncer(root.path(), tx).unwrap();
+
+    // Escritura externa de una tarea nueva ya con el watcher activo.
+    let new_content = task_content(
+        "T-002",
+        "Creada fuera",
+        "en_curso",
+        "alta",
+        "## Objetivo\nexterna\n",
+    );
+    let new_path = write(root.path(), "proyecto/tasks/T-002-externa.md", &new_content);
+    let new_hash = sha256_hex(new_content.as_bytes());
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut payload = None;
+    while Instant::now() < deadline && payload.is_none() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let batch = match rx.recv_timeout(remaining) {
+            Ok(Ok(batch)) => batch,
+            Ok(Err(err)) => panic!("error del debouncer: {err:?}"),
+            Err(err) => panic!(
+                "no se recibió el lote del debouncer para {new_path:?} a tiempo: {err:?}"
+            ),
+        };
+        if let Some(found) = process_batch(&mut state, batch).unwrap() {
+            payload = Some(found);
+        }
+    }
+
+    // Soltar el debouncer antes de las aserciones para no dejar el hilo activo.
+    drop(debouncer);
+
+    let payload = payload.expect("el debouncer real debe entregar el cambio externo");
+    assert_eq!(payload.kind, WorkspaceChangeKind::Incremental);
+    assert_eq!(payload.affected_projects, vec!["proyecto"]);
+
+    let project = &state.index.projects[0];
+    assert_eq!(project.tasks.len(), 2);
+    let task = project
+        .tasks
+        .iter()
+        .find(|task| task.id == "T-002")
+        .expect("la tarea externa debe estar en el índice");
+    assert_eq!(task.titulo, "Creada fuera");
+    assert_eq!(task.estado, TaskStatus::EnCurso);
+    assert_eq!(task.prioridad, TaskPriority::Alta);
+    assert_eq!(task.hash, new_hash);
+    assert_eq!(task.ruta, "tasks/T-002-externa.md");
 }
