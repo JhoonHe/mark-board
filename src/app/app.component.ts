@@ -6,9 +6,11 @@ import {
   Component,
   computed,
   inject,
+  OnDestroy,
   OnInit,
   signal,
 } from '@angular/core';
+import type { UnlistenFn } from '@tauri-apps/api/event';
 
 import { MarkboardIpcService } from './core/ipc/markboard-ipc.service';
 import type { TaskErrorItem, TaskItem } from './core/models/markboard.models';
@@ -91,6 +93,22 @@ interface ModalState {
         </div>
       }
 
+      @if (watcherError(); as watcherMessage) {
+        <div
+          class="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+          role="alert"
+        >
+          <span class="min-w-0 truncate">{{ watcherMessage }}</span>
+          <button
+            type="button"
+            class="shrink-0 font-medium underline"
+            (click)="clearWatcherError()"
+          >
+            Cerrar
+          </button>
+        </div>
+      }
+
       <div class="flex min-h-0 flex-1">
         <aside class="flex w-72 shrink-0 flex-col border-r border-neutral-200 bg-white">
           <div
@@ -157,11 +175,12 @@ interface ModalState {
     </div>
   `,
 })
-export class AppComponent implements OnInit {
+export class AppComponent implements OnInit, OnDestroy {
   private readonly store = inject(WorkspaceStore);
   private readonly ipc = inject(MarkboardIpcService);
 
   readonly error = this.store.error;
+  readonly watcherError = this.store.watcherError;
   readonly loading = this.store.loading;
   readonly rootDir = computed(() => this.store.config()?.rootDir ?? null);
   readonly projectCount = computed(() => this.store.projects().length);
@@ -177,8 +196,28 @@ export class AppComponent implements OnInit {
   /** Última tarea abierta/actualmente seleccionada en el tablero. */
   readonly lastOpenedTaskId = signal<string | null>(null);
 
+  private readonly unlisteners: UnlistenFn[] = [];
+  private destroyed = false;
+
   ngOnInit(): void {
     void this.store.init();
+    this.registerListener(() =>
+      this.ipc.onWorkspaceChanged((payload) => {
+        void this.store.applyWorkspaceChanged(payload);
+      }),
+    );
+    this.registerListener(() =>
+      this.ipc.onWatcherError((payload) => {
+        this.store.setWatcherError(payload.message);
+      }),
+    );
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    for (const unlisten of this.unlisteners.splice(0)) {
+      this.callUnlisten(unlisten);
+    }
   }
 
   async chooseRootDir(): Promise<void> {
@@ -227,5 +266,38 @@ export class AppComponent implements OnInit {
 
   clearError(): void {
     this.store.clearError();
+  }
+
+  clearWatcherError(): void {
+    this.store.clearWatcherError();
+  }
+
+  private registerListener(start: () => Promise<UnlistenFn>): void {
+    try {
+      void start().then(
+        (unlisten) => {
+          if (this.destroyed) {
+            this.callUnlisten(unlisten);
+          } else {
+            this.unlisteners.push(unlisten);
+          }
+        },
+        (err: unknown) => {
+          if (!this.destroyed) {
+            this.store.setWatcherError(this.ipc.normalizeAppError(err).message);
+          }
+        },
+      );
+    } catch (err) {
+      this.store.setWatcherError(this.ipc.normalizeAppError(err).message);
+    }
+  }
+
+  private callUnlisten(unlisten: UnlistenFn): void {
+    try {
+      unlisten();
+    } catch {
+      // Ignorar fallos al desuscribirse durante la destrucción.
+    }
   }
 }

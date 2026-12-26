@@ -105,6 +105,8 @@ function makeIpcMock() {
     renderPrompt: vi.fn(),
     copyToClipboard: vi.fn(),
     pickRootDirectory: vi.fn(),
+    onWorkspaceChanged: vi.fn().mockResolvedValue(() => {}),
+    onWatcherError: vi.fn().mockResolvedValue(() => {}),
     normalizeAppError: (err: unknown): AppError => real.normalizeAppError(err),
   };
 }
@@ -727,6 +729,27 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
     expect(text).not.toContain('INVALID_INPUT');
     const preview = (fixture.nativeElement.querySelector('pre') as HTMLElement).textContent ?? '';
     expect(preview).toBe('Generador de Videos | {{}} | {{Nombre}} | {{dos palabras}} | ok');
+  });
+
+  it('registra los listeners del watcher al inicializar y ejecuta unlisten al destruir', async () => {
+    const unlistenWorkspace = vi.fn();
+    const unlistenWatcher = vi.fn();
+    ipc.onWorkspaceChanged.mockResolvedValue(unlistenWorkspace);
+    ipc.onWatcherError.mockResolvedValue(unlistenWatcher);
+    ipc.getAppConfig.mockResolvedValue(makeConfig());
+    ipc.scanWorkspace.mockResolvedValue([]);
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    expect(ipc.onWorkspaceChanged).toHaveBeenCalledTimes(1);
+    expect(ipc.onWatcherError).toHaveBeenCalledTimes(1);
+
+    fixture.destroy();
+
+    expect(unlistenWorkspace).toHaveBeenCalledTimes(1);
+    expect(unlistenWatcher).toHaveBeenCalledTimes(1);
   });
 
   it('muestra NOT_FOUND al renderizar una tarea inexistente sin romper la UI', async () => {

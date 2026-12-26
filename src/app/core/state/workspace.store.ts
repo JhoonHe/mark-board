@@ -14,6 +14,7 @@ import type {
   TaskPriority,
   TaskStatus,
   UpdateTaskInput,
+  WorkspaceChangedPayload,
 } from '../models/markboard.models';
 
 const PRIORITY_ORDER: Record<TaskPriority, number> = {
@@ -59,6 +60,11 @@ export class WorkspaceStore {
   readonly loading = signal<boolean>(false);
   readonly error = signal<AppError | null>(null);
   readonly conflict = signal<AppError | null>(null);
+  readonly watcherError = signal<string | null>(null);
+
+  private refreshQueue: Promise<void> = Promise.resolve();
+  private refreshSequence = 0;
+  private appliedRefreshSequence = 0;
 
   readonly selectedProject = computed<ProjectSummary | null>(() => {
     const id = this.selectedProjectId();
@@ -240,6 +246,28 @@ export class WorkspaceStore {
     }
   }
 
+  /**
+   * Aplica un evento `markboard://workspace-changed` refrescando la lista de
+   * proyectos y, si corresponde, las tareas del proyecto seleccionado. Los
+   * refrescos consecutivos se serializan y se descartan resultados obsoletos.
+   */
+  applyWorkspaceChanged(payload: WorkspaceChangedPayload): Promise<void> {
+    const sequence = ++this.refreshSequence;
+    const run = this.refreshQueue.then(() =>
+      this.refreshFromWatcher(payload, sequence),
+    );
+    this.refreshQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  setWatcherError(message: string): void {
+    this.watcherError.set(message);
+  }
+
+  clearWatcherError(): void {
+    this.watcherError.set(null);
+  }
+
   async readTaskRaw(ruta: string): Promise<string | null> {
     const projectId = this.selectedProjectId();
     if (projectId === null) {
@@ -265,6 +293,52 @@ export class WorkspaceStore {
 
   clearConflict(): void {
     this.conflict.set(null);
+  }
+
+  private async refreshFromWatcher(
+    payload: WorkspaceChangedPayload,
+    sequence: number,
+  ): Promise<void> {
+    this.error.set(null);
+    try {
+      const projects = await this.ipc.listProjects();
+      if (sequence < this.appliedRefreshSequence) {
+        return;
+      }
+      this.appliedRefreshSequence = sequence;
+      this.projects.set(projects);
+
+      const selectedId = this.selectedProjectId();
+      if (selectedId === null) {
+        return;
+      }
+      const affectsSelected =
+        payload.kind === 'rescan' || payload.affectedProjects.includes(selectedId);
+      if (!affectsSelected) {
+        return;
+      }
+      if (!projects.some((p) => p.id === selectedId)) {
+        this.selectedProjectId.set(null);
+        this.tasks.set([]);
+        this.taskErrors.set([]);
+        return;
+      }
+
+      const result = await this.ipc.getProjectTasks(selectedId);
+      if (
+        sequence < this.appliedRefreshSequence ||
+        this.selectedProjectId() !== selectedId
+      ) {
+        return;
+      }
+      this.tasks.set(sortById(result.tasks));
+      this.taskErrors.set(result.errors);
+      this.projects.update((current) =>
+        current.map((p) => (p.id === result.project.id ? result.project : p)),
+      );
+    } catch (err) {
+      this.error.set(this.ipc.normalizeAppError(err));
+    }
   }
 
   private async persistSelectedProject(projectId: string | null): Promise<void> {

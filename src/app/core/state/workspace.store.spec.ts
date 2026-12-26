@@ -7,6 +7,7 @@ import type {
   AppError,
   ProjectSummary,
   ProjectTasksResult,
+  TaskErrorItem,
   TaskItem,
 } from '../models/markboard.models';
 
@@ -72,6 +73,7 @@ describe('WorkspaceStore', () => {
   let setRootDir: ReturnType<typeof vi.fn>;
   let updateUiPrefs: ReturnType<typeof vi.fn>;
   let scanWorkspace: ReturnType<typeof vi.fn>;
+  let listProjects: ReturnType<typeof vi.fn>;
   let getProjectTasks: ReturnType<typeof vi.fn>;
   let createTask: ReturnType<typeof vi.fn>;
   let updateTaskStatus: ReturnType<typeof vi.fn>;
@@ -86,7 +88,7 @@ describe('WorkspaceStore', () => {
       setRootDir,
       updateUiPrefs,
       scanWorkspace,
-      listProjects: vi.fn(),
+      listProjects,
       getProjectTasks,
       createTask,
       updateTaskStatus,
@@ -102,6 +104,7 @@ describe('WorkspaceStore', () => {
     setRootDir = vi.fn();
     updateUiPrefs = vi.fn();
     scanWorkspace = vi.fn();
+    listProjects = vi.fn();
     getProjectTasks = vi.fn();
     createTask = vi.fn();
     updateTaskStatus = vi.fn();
@@ -252,6 +255,150 @@ describe('WorkspaceStore', () => {
 
       expect(store.error()?.code).toBe('INVALID_FRONTMATTER');
       expect(store.conflict()).toBeNull();
+    });
+  });
+
+  describe('eventos del watcher', () => {
+    async function initWithSelectedProject(tasks: TaskItem[] = [makeTask()]): Promise<void> {
+      getAppConfig.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: 'p1', theme: 'system' } }),
+      );
+      scanWorkspace.mockResolvedValue([makeProject()]);
+      getProjectTasks.mockResolvedValue(makeTasksResult(tasks));
+      await store.init();
+    }
+
+    it('actualiza projects sin recargar tareas cuando el evento incremental afecta a otro proyecto', async () => {
+      const task = makeTask();
+      await initWithSelectedProject([task]);
+      const p1 = makeProject({ nombre: 'Proyecto 1 actualizado' });
+      const p2 = makeProject({ id: 'p2', dirName: 'p2', nombre: 'Proyecto 2' });
+      listProjects.mockResolvedValue([p1, p2]);
+
+      await store.applyWorkspaceChanged({ kind: 'incremental', affectedProjects: ['p2'] });
+
+      expect(listProjects).toHaveBeenCalledTimes(1);
+      expect(getProjectTasks).toHaveBeenCalledTimes(1);
+      expect(store.projects()).toEqual([p1, p2]);
+      expect(store.tasks()).toEqual([task]);
+    });
+
+    it('recarga tareas y errores cuando el evento incremental afecta al proyecto seleccionado', async () => {
+      await initWithSelectedProject([makeTask()]);
+      const updatedProject = makeProject({
+        taskCounts: { pendiente: 1, enCurso: 0, enRevision: 0, hecha: 1 },
+      });
+      const errorItem: TaskErrorItem = {
+        ruta: 'tasks/roto.md',
+        fileName: 'roto.md',
+        hash: 'hash-x',
+        code: 'INVALID_FRONTMATTER',
+        message: 'frontmatter inválido',
+      };
+      listProjects.mockResolvedValue([updatedProject]);
+      getProjectTasks.mockResolvedValueOnce({
+        project: updatedProject,
+        tasks: [makeTask({ id: 'T-002' }), makeTask({ id: 'T-001' })],
+        errors: [errorItem],
+      });
+
+      await store.applyWorkspaceChanged({ kind: 'incremental', affectedProjects: ['p1'] });
+
+      expect(getProjectTasks).toHaveBeenLastCalledWith('p1');
+      expect(getProjectTasks).toHaveBeenCalledTimes(2);
+      expect(store.tasks().map((t) => t.id)).toEqual(['T-001', 'T-002']);
+      expect(store.taskErrors()).toEqual([errorItem]);
+      expect(store.projects()).toEqual([updatedProject]);
+    });
+
+    it('recarga proyectos y tareas en rescan aunque affectedProjects esté vacío', async () => {
+      await initWithSelectedProject([makeTask()]);
+      const updatedProject = makeProject({ nombre: 'Tras rescan' });
+      const updatedTask = makeTask({ id: 'T-005', titulo: 'Nueva' });
+      listProjects.mockResolvedValue([updatedProject]);
+      getProjectTasks.mockResolvedValueOnce(makeTasksResult([updatedTask], updatedProject));
+
+      await store.applyWorkspaceChanged({ kind: 'rescan', affectedProjects: [] });
+
+      expect(listProjects).toHaveBeenCalledTimes(1);
+      expect(getProjectTasks).toHaveBeenCalledTimes(2);
+      expect(store.projects()).toEqual([updatedProject]);
+      expect(store.tasks().map((t) => t.id)).toEqual(['T-005']);
+    });
+
+    it('limpia selección, tareas y errores si el proyecto seleccionado ya no existe', async () => {
+      await initWithSelectedProject([makeTask()]);
+      const p2 = makeProject({ id: 'p2', dirName: 'p2' });
+      listProjects.mockResolvedValue([p2]);
+
+      await store.applyWorkspaceChanged({ kind: 'rescan', affectedProjects: [] });
+
+      expect(store.selectedProjectId()).toBeNull();
+      expect(store.tasks()).toEqual([]);
+      expect(store.taskErrors()).toEqual([]);
+      expect(store.projects()).toEqual([p2]);
+      expect(getProjectTasks).toHaveBeenCalledTimes(1);
+    });
+
+    it('normaliza el error IPC y conserva las tareas previas si falla el refresco', async () => {
+      const previousTask = makeTask();
+      await initWithSelectedProject([previousTask]);
+      listProjects.mockRejectedValue({
+        code: 'IO_ERROR',
+        message: 'fallo al listar proyectos',
+        details: { path: 'C:\\MisProyectos', reason: 'acceso denegado' },
+      });
+
+      await store.applyWorkspaceChanged({ kind: 'incremental', affectedProjects: ['p2'] });
+
+      expect(store.error()?.code).toBe('IO_ERROR');
+      expect(store.error()?.message).toBe('fallo al listar proyectos');
+      expect(store.tasks()).toEqual([previousTask]);
+    });
+
+    it('setWatcherError y clearWatcherError actualizan el signal', () => {
+      expect(store.watcherError()).toBeNull();
+
+      store.setWatcherError('watcher no disponible');
+      expect(store.watcherError()).toBe('watcher no disponible');
+
+      store.clearWatcherError();
+      expect(store.watcherError()).toBeNull();
+    });
+
+    it('serializa dos refrescos consecutivos para que el segundo espere al primero', async () => {
+      await initWithSelectedProject();
+      const p1 = makeProject();
+      const p2 = makeProject({ id: 'p2', dirName: 'p2', nombre: 'Proyecto 2' });
+      let resolveFirst!: (projects: ProjectSummary[]) => void;
+      listProjects
+        .mockImplementationOnce(
+          () =>
+            new Promise<ProjectSummary[]>((resolve) => {
+              resolveFirst = resolve;
+            }),
+        )
+        .mockResolvedValueOnce([p1, p2]);
+
+      const first = store.applyWorkspaceChanged({
+        kind: 'incremental',
+        affectedProjects: ['p2'],
+      });
+      const second = store.applyWorkspaceChanged({
+        kind: 'incremental',
+        affectedProjects: ['p2'],
+      });
+
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(listProjects).toHaveBeenCalledTimes(1);
+
+      resolveFirst([p1]);
+      await first;
+      await second;
+
+      expect(listProjects).toHaveBeenCalledTimes(2);
+      expect(store.projects()).toEqual([p1, p2]);
     });
   });
 
