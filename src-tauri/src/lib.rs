@@ -17,6 +17,7 @@ pub mod models;
 pub mod scanner;
 pub mod surgical_edit;
 pub mod templates;
+pub mod watcher;
 
 /// TTL de las entradas de `SelfWriteCache` (5 s), usado en Fase 4 (Regla 9).
 pub const SELF_WRITE_TTL: Duration = Duration::from_secs(5);
