@@ -1,0 +1,172 @@
+//! Tipos de dominio y DTOs compartidos entre Rust y Angular.
+//!
+//! Todos los structs se serializan con `camelCase` (contrato IPC, §3.2 de
+//! `docs/architecture.md`). Los enums se serializan con sus literales exactos
+//! (`snake_case`), tal y como los espera el frontend.
+
+use serde::{Deserialize, Serialize};
+
+/// Estado de una tarea en el tablero Kanban.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatus {
+    Pendiente,
+    EnCurso,
+    EnRevision,
+    Hecha,
+}
+
+/// Prioridad de una tarea.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskPriority {
+    Baja,
+    Media,
+    Alta,
+}
+
+/// Estilo de salto de línea dominante de un archivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EolStyle {
+    Lf,
+    Crlf,
+}
+
+/// Preferencia de tema de la interfaz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePreference {
+    System,
+    Light,
+    Dark,
+}
+
+/// Preferencias de UI persistidas.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiPrefs {
+    pub selected_project_id: Option<String>,
+    pub theme: ThemePreference,
+}
+
+/// Configuración global de la aplicación (persistida en `config.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppConfig {
+    pub root_dir: Option<String>,
+    pub ui_prefs: UiPrefs,
+}
+
+/// Conteo de tareas por estado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskCounts {
+    pub pendiente: u32,
+    pub en_curso: u32,
+    pub en_revision: u32,
+    pub hecha: u32,
+}
+
+impl Default for TaskCounts {
+    fn default() -> Self {
+        Self {
+            pendiente: 0,
+            en_curso: 0,
+            en_revision: 0,
+            hecha: 0,
+        }
+    }
+}
+
+/// Resumen de un proyecto (subcarpeta con `project.md` bajo `rootDir`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSummary {
+    /// Igual a `dirName` (único dentro de `rootDir`).
+    pub id: String,
+    /// De `project.md` o fallback a `dirName`.
+    pub nombre: String,
+    pub descripcion: Option<String>,
+    pub dir_name: String,
+    pub task_counts: TaskCounts,
+    /// Cantidad de `TaskErrorItem` + 1 si `project_file_error` no es `null`.
+    pub error_count: u32,
+    pub project_file_error: Option<String>,
+}
+
+/// Tarea válida leída desde `<proyecto>/tasks/*.md`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskItem {
+    pub id: String,
+    pub titulo: String,
+    pub estado: TaskStatus,
+    pub prioridad: TaskPriority,
+    pub creada: Option<String>,
+    /// Ruta relativa al proyecto, siempre con `/` (ej. `tasks/T-001-demo.md`).
+    pub ruta: String,
+    pub file_name: String,
+    /// SHA-256 hex en minúsculas sobre los bytes crudos del archivo.
+    pub hash: String,
+    /// Cuerpo sin el bloque de frontmatter.
+    pub body: String,
+    pub has_bom: bool,
+    pub eol: EolStyle,
+}
+
+/// Error de lectura de un archivo de tareas (no editable).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskErrorItem {
+    pub ruta: String,
+    pub file_name: String,
+    pub hash: String,
+    /// Uno de `INVALID_FRONTMATTER` o `DUPLICATE_TASK_ID`.
+    pub code: String,
+    pub message: String,
+    pub duplicate_id: Option<String>,
+}
+
+/// Resultado de listar las tareas de un proyecto.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTasksResult {
+    pub project: ProjectSummary,
+    pub tasks: Vec<TaskItem>,
+    pub errors: Vec<TaskErrorItem>,
+}
+
+/// Entrada para crear una tarea.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTaskInput {
+    pub project_id: String,
+    pub titulo: String,
+    pub estado: Option<TaskStatus>,
+    pub prioridad: Option<TaskPriority>,
+    pub body: Option<String>,
+}
+
+/// Entrada para cambiar solo el estado de una tarea.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTaskStatusInput {
+    pub project_id: String,
+    pub task_id: String,
+    pub expected_hash: String,
+    pub estado: TaskStatus,
+}
+
+/// Entrada para editar campos de una tarea (solo los presentes).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTaskInput {
+    pub project_id: String,
+    pub task_id: String,
+    pub expected_hash: String,
+    pub titulo: Option<String>,
+    pub estado: Option<TaskStatus>,
+    pub prioridad: Option<TaskPriority>,
+    pub body: Option<String>,
+}
