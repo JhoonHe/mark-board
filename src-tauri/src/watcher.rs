@@ -1,12 +1,22 @@
-//! Funciones puras de filtrado, clasificación y deduplicación de rutas para
-//! el watcher (Fase 4, §6.2 de `docs/architecture.md`).
+//! Funciones puras de filtrado, clasificación y deduplicación de rutas, y
+//! procesamiento de lotes de cambios externos para el watcher (Fase 4,
+//! §6.2 y §6.3 de `docs/architecture.md`).
 //!
-//! En esta tarea (`T-016`) todavía no se arranca el debouncer, ni se consulta
-//! el índice en memoria, ni se emiten eventos.
+//! En esta tarea (`T-017`) todavía no se arranca el debouncer ni se emiten
+//! eventos Tauri reales (eso se hace en `T-018`).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
+
+use notify_debouncer_mini::DebouncedEventBatch;
+
+use crate::error::AppError;
+use crate::fs_utils::sha256_hex;
+use crate::models::{WorkspaceChangeKind, WorkspaceChangedPayload};
+use crate::scanner::{self, ProjectIndex, WorkspaceIndex};
+use crate::AppState;
 
 /// Debounce usado por el watcher cuando se conecte el debouncer (Fase 4).
 pub const DEBOUNCE_TIMEOUT: Duration = Duration::from_millis(250);
@@ -166,6 +176,194 @@ fn dedupe_key(path: &Path) -> String {
     } else {
         normalized
     }
+}
+
+/// Procesa un lote de rutas de eventos externos (§6.3 de `docs/architecture.md`).
+///
+/// Purga ecos expirados, filtra/clasifica las rutas, ignora ecos de escritura
+/// propia y cambios sin modificación real, y recalcula el índice completo con
+/// `scanner::scan_workspace` solo si algún proyecto es candidato. Devuelve el
+/// payload `incremental` únicamente si al menos un proyecto cambió realmente.
+pub fn process_paths(
+    state: &mut AppState,
+    paths: &[PathBuf],
+) -> Result<Option<WorkspaceChangedPayload>, AppError> {
+    let Some(root_dir) = state.config.root_dir.clone() else {
+        return Ok(None);
+    };
+    let root = Path::new(&root_dir);
+
+    state.purge_expired_self_writes();
+
+    let relevant = filter_relevant_paths(root, paths.iter().cloned());
+    let mut candidates: BTreeSet<String> = BTreeSet::new();
+
+    for item in relevant {
+        let (project_id, path, task_file_name) = match item {
+            // Las plantillas se releen al pedirlas: no tocan el índice ni emiten evento.
+            RelevantPath::Template { .. } => continue,
+            RelevantPath::ProjectFile { project_id } => {
+                let path = root.join(&project_id).join("project.md");
+                (project_id, path, None)
+            }
+            RelevantPath::TaskFile {
+                project_id,
+                file_name,
+            } => {
+                let path = root.join(&project_id).join("tasks").join(&file_name);
+                (project_id, path, Some(file_name))
+            }
+        };
+
+        match fs::read(&path) {
+            Ok(bytes) => {
+                let disk_hash = sha256_hex(&bytes);
+
+                // Check 1: eco reciente de escritura propia (se mantiene hasta expirar).
+                if is_self_write_echo(state, &path, &disk_hash) {
+                    continue;
+                }
+
+                // Check 2: tarea o error ya indexado con el mismo hash (touch sin cambios).
+                if let Some(file_name) = task_file_name.as_deref() {
+                    if is_task_unchanged(&state.index, &project_id, file_name, &disk_hash) {
+                        continue;
+                    }
+                }
+
+                candidates.insert(project_id);
+            }
+            // Borrado o renombrado externo: el proyecto debe reescanearse.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                candidates.insert(project_id);
+            }
+            // Error transitorio (bloqueo/permiso): ignorar sin abortar el lote.
+            Err(_) => continue,
+        }
+    }
+
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+
+    let new_index = scanner::scan_workspace(root)?;
+    let affected_projects = diff_projects(&state.index.projects, &new_index.projects);
+    state.index = new_index;
+
+    if affected_projects.is_empty() {
+        return Ok(None);
+    }
+
+    Ok(Some(WorkspaceChangedPayload {
+        kind: WorkspaceChangeKind::Incremental,
+        affected_projects,
+    }))
+}
+
+/// Reescanear completo del workspace (§6.2 de `docs/architecture.md`).
+///
+/// Sin `rootDir` deja el índice vacío. Con `rootDir` actualiza el índice y
+/// devuelve siempre `kind: Rescan` con la unión ordenada de proyectos
+/// anteriores y nuevos.
+pub fn process_rescan(state: &mut AppState) -> Result<WorkspaceChangedPayload, AppError> {
+    let Some(root_dir) = state.config.root_dir.clone() else {
+        state.index = WorkspaceIndex {
+            projects: Vec::new(),
+        };
+        return Ok(WorkspaceChangedPayload {
+            kind: WorkspaceChangeKind::Rescan,
+            affected_projects: Vec::new(),
+        });
+    };
+
+    let new_index = scanner::scan_workspace(Path::new(&root_dir))?;
+
+    let mut affected = BTreeSet::new();
+    for project in &state.index.projects {
+        affected.insert(project.dir_name.clone());
+    }
+    for project in &new_index.projects {
+        affected.insert(project.dir_name.clone());
+    }
+
+    state.index = new_index;
+
+    Ok(WorkspaceChangedPayload {
+        kind: WorkspaceChangeKind::Rescan,
+        affected_projects: affected.into_iter().collect(),
+    })
+}
+
+/// Despacha un lote de `notify-debouncer-mini` a [`process_rescan`] o
+/// [`process_paths`] según corresponda.
+pub fn process_batch(
+    state: &mut AppState,
+    batch: DebouncedEventBatch,
+) -> Result<Option<WorkspaceChangedPayload>, AppError> {
+    match batch {
+        DebouncedEventBatch::Rescan => process_rescan(state).map(Some),
+        DebouncedEventBatch::Events(events) => {
+            let paths: Vec<PathBuf> = events.into_iter().map(|event| event.path).collect();
+            process_paths(state, &paths)
+        }
+        _ => Ok(None),
+    }
+}
+
+fn is_self_write_echo(state: &AppState, path: &Path, disk_hash: &str) -> bool {
+    let key = AppState::canonical_key(path);
+    state
+        .self_write_cache
+        .get(&key)
+        .is_some_and(|(cached_hash, _)| cached_hash == disk_hash)
+}
+
+fn is_task_unchanged(
+    index: &WorkspaceIndex,
+    project_id: &str,
+    file_name: &str,
+    disk_hash: &str,
+) -> bool {
+    let Some(project) = index
+        .projects
+        .iter()
+        .find(|project| project.dir_name == project_id)
+    else {
+        return false;
+    };
+
+    project
+        .tasks
+        .iter()
+        .any(|task| task.file_name == file_name && task.hash == disk_hash)
+        || project
+            .errors
+            .iter()
+            .any(|error| error.file_name == file_name && error.hash == disk_hash)
+}
+
+fn diff_projects(old: &[ProjectIndex], new: &[ProjectIndex]) -> Vec<String> {
+    let mut affected = BTreeSet::new();
+
+    for old_project in old {
+        let new_project = new
+            .iter()
+            .find(|project| project.dir_name == old_project.dir_name);
+        if new_project != Some(old_project) {
+            affected.insert(old_project.dir_name.clone());
+        }
+    }
+
+    for new_project in new {
+        if !old
+            .iter()
+            .any(|project| project.dir_name == new_project.dir_name)
+        {
+            affected.insert(new_project.dir_name.clone());
+        }
+    }
+
+    affected.into_iter().collect()
 }
 
 #[cfg(test)]
