@@ -11,17 +11,10 @@ import type {
   ProjectSummary,
   TaskItem,
   TaskErrorItem,
-  TaskPriority,
   TaskStatus,
   UpdateTaskInput,
   WorkspaceChangedPayload,
 } from '../models/markboard.models';
-
-const PRIORITY_ORDER: Record<TaskPriority, number> = {
-  alta: 0,
-  media: 1,
-  baja: 2,
-};
 
 /** Comparación natural de `id` (`T-NNN` numérico si sigue el patrón, si no lexicográfica). */
 function compareTaskIds(a: string, b: string): number {
@@ -35,15 +28,6 @@ function compareTaskIds(a: string, b: string): number {
     }
   }
   return a.localeCompare(b);
-}
-
-/** Orden del tablero: `prioridad` (alta > media > baja) y luego `id` ascendente. */
-function compareTasks(a: TaskItem, b: TaskItem): number {
-  const p = PRIORITY_ORDER[a.prioridad] - PRIORITY_ORDER[b.prioridad];
-  if (p !== 0) {
-    return p;
-  }
-  return compareTaskIds(a.id, b.id);
 }
 
 function sortById(tasks: TaskItem[]): TaskItem[] {
@@ -81,7 +65,7 @@ export class WorkspaceStore {
       en_revision: [],
       hecha: [],
     };
-    for (const task of [...this.tasks()].sort(compareTasks)) {
+    for (const task of sortById(this.tasks())) {
       grouped[task.estado].push(task);
     }
     return grouped;

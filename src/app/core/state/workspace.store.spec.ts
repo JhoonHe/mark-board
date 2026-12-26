@@ -403,17 +403,18 @@ describe('WorkspaceStore', () => {
   });
 
   describe('tasksByStatus', () => {
-    it('agrupa por estado y ordena por prioridad e id', () => {
+    it('agrupa por estado y ordena por id numérico ascendente', () => {
       store.tasks.set([
         makeTask({ id: 'T-003', estado: 'pendiente', prioridad: 'alta' }),
         makeTask({ id: 'T-001', estado: 'pendiente', prioridad: 'baja' }),
         makeTask({ id: 'T-002', estado: 'pendiente', prioridad: 'media' }),
+        makeTask({ id: 'T-010', estado: 'pendiente', prioridad: 'baja' }),
         makeTask({ id: 'T-004', estado: 'hecha', prioridad: 'alta' }),
       ]);
 
       const grouped = store.tasksByStatus();
 
-      expect(grouped.pendiente.map((t) => t.id)).toEqual(['T-003', 'T-002', 'T-001']);
+      expect(grouped.pendiente.map((t) => t.id)).toEqual(['T-001', 'T-002', 'T-003', 'T-010']);
       expect(grouped.hecha.map((t) => t.id)).toEqual(['T-004']);
       expect(grouped.en_curso).toEqual([]);
       expect(grouped.en_revision).toEqual([]);
