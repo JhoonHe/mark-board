@@ -1,0 +1,122 @@
+//! Espejo exacto de los DTOs Rust y del contrato de errores IPC
+//! (docs/architecture.md §3.2 y §4). Todos los structs Rust se serializan con
+//! `camelCase`; los enums se serializan con sus literales `snake_case`.
+
+export type TaskStatus = 'pendiente' | 'en_curso' | 'en_revision' | 'hecha';
+export type TaskPriority = 'baja' | 'media' | 'alta';
+export type EolStyle = 'lf' | 'crlf';
+export type ThemePreference = 'system' | 'light' | 'dark';
+
+export interface UiPrefs {
+  selectedProjectId: string | null;
+  theme: ThemePreference;
+}
+
+export interface AppConfig {
+  rootDir: string | null;
+  uiPrefs: UiPrefs;
+}
+
+export interface TaskCounts {
+  pendiente: number;
+  enCurso: number;
+  enRevision: number;
+  hecha: number;
+}
+
+export interface ProjectSummary {
+  /** Igual a `dirName` (único dentro de `rootDir`). */
+  id: string;
+  /** De `project.md` o fallback a `dirName`. */
+  nombre: string;
+  descripcion: string | null;
+  dirName: string;
+  taskCounts: TaskCounts;
+  /** Cantidad de `TaskErrorItem` + 1 si `projectFileError` no es `null`. */
+  errorCount: number;
+  projectFileError: string | null;
+}
+
+export interface TaskItem {
+  id: string;
+  titulo: string;
+  estado: TaskStatus;
+  prioridad: TaskPriority;
+  creada: string | null;
+  /** Ruta relativa al proyecto, siempre con `/` (ej. `tasks/T-001-demo.md`). */
+  ruta: string;
+  fileName: string;
+  /** SHA-256 hex en minúsculas sobre los bytes crudos del archivo. */
+  hash: string;
+  /** Cuerpo sin el bloque de frontmatter. */
+  body: string;
+  hasBom: boolean;
+  eol: EolStyle;
+}
+
+export interface TaskErrorItem {
+  ruta: string;
+  fileName: string;
+  hash: string;
+  /** Uno de `INVALID_FRONTMATTER` o `DUPLICATE_TASK_ID`. */
+  code: 'INVALID_FRONTMATTER' | 'DUPLICATE_TASK_ID';
+  message: string;
+  duplicateId?: string;
+}
+
+export interface ProjectTasksResult {
+  project: ProjectSummary;
+  tasks: TaskItem[];
+  errors: TaskErrorItem[];
+}
+
+export interface CreateTaskInput {
+  projectId: string;
+  titulo: string;
+  /** default: `'pendiente'` */
+  estado?: TaskStatus;
+  /** default: `'media'` */
+  prioridad?: TaskPriority;
+  /** default: plantilla de 3 secciones (docs/formato.md §4.4) */
+  body?: string;
+}
+
+export interface UpdateTaskStatusInput {
+  projectId: string;
+  taskId: string;
+  expectedHash: string;
+  estado: TaskStatus;
+}
+
+export interface UpdateTaskInput {
+  projectId: string;
+  taskId: string;
+  expectedHash: string;
+  titulo?: string;
+  estado?: TaskStatus;
+  prioridad?: TaskPriority;
+  body?: string;
+}
+
+// --- Errores IPC (docs/architecture.md §4) ---------------------------------
+
+/** Códigos de error estables del contrato IPC. */
+export const APP_ERROR_CODES = [
+  'NOT_FOUND',
+  'CONFLICT',
+  'INVALID_FRONTMATTER',
+  'DUPLICATE_TASK_ID',
+  'UNSUPPORTED_YAML_FORMAT',
+  'INVALID_INPUT',
+  'IO_ERROR',
+  'CONFIG_ERROR',
+] as const;
+
+export type AppErrorCode = (typeof APP_ERROR_CODES)[number];
+
+/** Forma serializada de todo error devuelto por un comando IPC. */
+export interface AppError {
+  code: AppErrorCode;
+  message: string;
+  details: Record<string, unknown> | null;
+}

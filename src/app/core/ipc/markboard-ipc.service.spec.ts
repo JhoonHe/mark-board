@@ -1,0 +1,168 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MarkboardIpcService } from './markboard-ipc.service';
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(),
+}));
+
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  open: vi.fn(),
+}));
+
+import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
+
+const invokeMock = vi.mocked(invoke);
+const openMock = vi.mocked(open);
+
+describe('MarkboardIpcService', () => {
+  let service: MarkboardIpcService;
+
+  beforeEach(() => {
+    service = new MarkboardIpcService();
+    invokeMock.mockReset();
+    openMock.mockReset();
+  });
+
+  describe('comandos IPC', () => {
+    it('getAppConfig invoca get_app_config', async () => {
+      const config = { rootDir: null, uiPrefs: { selectedProjectId: null, theme: 'system' } };
+      invokeMock.mockResolvedValue(config);
+      await expect(service.getAppConfig()).resolves.toEqual(config);
+      expect(invokeMock).toHaveBeenCalledWith('get_app_config');
+    });
+
+    it('setRootDir invoca set_root_dir con { path }', async () => {
+      invokeMock.mockResolvedValue({});
+      await service.setRootDir('C:\\MisProyectos');
+      expect(invokeMock).toHaveBeenCalledWith('set_root_dir', { path: 'C:\\MisProyectos' });
+    });
+
+    it('updateUiPrefs invoca update_ui_prefs con { prefs }', async () => {
+      const prefs = { selectedProjectId: 'p1', theme: 'dark' as const };
+      invokeMock.mockResolvedValue({});
+      await service.updateUiPrefs(prefs);
+      expect(invokeMock).toHaveBeenCalledWith('update_ui_prefs', { prefs });
+    });
+
+    it('scanWorkspace invoca scan_workspace', async () => {
+      invokeMock.mockResolvedValue([]);
+      await expect(service.scanWorkspace()).resolves.toEqual([]);
+      expect(invokeMock).toHaveBeenCalledWith('scan_workspace');
+    });
+
+    it('listProjects invoca list_projects', async () => {
+      invokeMock.mockResolvedValue([]);
+      await expect(service.listProjects()).resolves.toEqual([]);
+      expect(invokeMock).toHaveBeenCalledWith('list_projects');
+    });
+
+    it('getProjectTasks invoca get_project_tasks con { projectId }', async () => {
+      invokeMock.mockResolvedValue({});
+      await service.getProjectTasks('p1');
+      expect(invokeMock).toHaveBeenCalledWith('get_project_tasks', { projectId: 'p1' });
+    });
+
+    it('createTask invoca create_task con { input }', async () => {
+      const input = { projectId: 'p1', titulo: 'Nueva tarea' };
+      invokeMock.mockResolvedValue({});
+      await service.createTask(input);
+      expect(invokeMock).toHaveBeenCalledWith('create_task', { input });
+    });
+
+    it('updateTaskStatus invoca update_task_status con { input }', async () => {
+      const input = {
+        projectId: 'p1',
+        taskId: 'T-001',
+        expectedHash: 'abc',
+        estado: 'en_curso' as const,
+      };
+      invokeMock.mockResolvedValue({});
+      await service.updateTaskStatus(input);
+      expect(invokeMock).toHaveBeenCalledWith('update_task_status', { input });
+    });
+
+    it('updateTask invoca update_task con { input }', async () => {
+      const input = { projectId: 'p1', taskId: 'T-001', expectedHash: 'abc', titulo: 'Otro' };
+      invokeMock.mockResolvedValue({});
+      await service.updateTask(input);
+      expect(invokeMock).toHaveBeenCalledWith('update_task', { input });
+    });
+
+    it('readTaskRaw invoca read_task_raw con { projectId, ruta }', async () => {
+      invokeMock.mockResolvedValue('---\nid: T-001\n---\n');
+      await service.readTaskRaw('p1', 'tasks/T-001-x.md');
+      expect(invokeMock).toHaveBeenCalledWith('read_task_raw', {
+        projectId: 'p1',
+        ruta: 'tasks/T-001-x.md',
+      });
+    });
+  });
+
+  describe('pickRootDirectory', () => {
+    it('devuelve la ruta seleccionada', async () => {
+      openMock.mockResolvedValue('C:\\MisProyectos');
+      await expect(service.pickRootDirectory()).resolves.toBe('C:\\MisProyectos');
+      expect(openMock).toHaveBeenCalledWith({ directory: true, multiple: false });
+    });
+
+    it('devuelve null al cancelar', async () => {
+      openMock.mockResolvedValue(null);
+      await expect(service.pickRootDirectory()).resolves.toBeNull();
+    });
+  });
+
+  describe('normalizeAppError', () => {
+    it('normaliza un rechazo con forma { code, message, details }', () => {
+      const appError = service.normalizeAppError({
+        code: 'CONFLICT',
+        message: 'modificado externamente',
+        details: { path: 'x.md', expectedHash: 'a', currentHash: 'b' },
+      });
+      expect(appError).toEqual({
+        code: 'CONFLICT',
+        message: 'modificado externamente',
+        details: { path: 'x.md', expectedHash: 'a', currentHash: 'b' },
+      });
+    });
+
+    it('convierte un string en IO_ERROR', () => {
+      expect(service.normalizeAppError('boom')).toEqual({
+        code: 'IO_ERROR',
+        message: 'boom',
+        details: null,
+      });
+    });
+
+    it('convierte un Error en IO_ERROR', () => {
+      expect(service.normalizeAppError(new Error('fallo'))).toEqual({
+        code: 'IO_ERROR',
+        message: 'fallo',
+        details: null,
+      });
+    });
+
+    it('mapea un código desconocido a IO_ERROR conservando el mensaje', () => {
+      const appError = service.normalizeAppError({ code: 'RARO', message: 'algo' });
+      expect(appError.code).toBe('IO_ERROR');
+      expect(appError.message).toBe('algo');
+    });
+  });
+
+  describe('normalización en errores de invoke', () => {
+    it('rechaza con un AppError normalizado', async () => {
+      invokeMock.mockRejectedValue({
+        code: 'INVALID_FRONTMATTER',
+        message: 'yaml roto',
+        details: { path: 'tasks/x.md', reason: 'sin cierre' },
+      });
+
+      await expect(service.getProjectTasks('p1')).rejects.toMatchObject({
+        code: 'INVALID_FRONTMATTER',
+        message: 'yaml roto',
+        details: { path: 'tasks/x.md', reason: 'sin cierre' },
+      });
+    });
+  });
+});
