@@ -14,11 +14,21 @@ vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
   writeText: vi.fn(),
 }));
 
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn(),
+}));
+
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+import type {
+  WatcherErrorPayload,
+  WorkspaceChangedPayload,
+} from '../models/markboard.models';
 
 const invokeMock = vi.mocked(invoke);
+const listenMock = vi.mocked(listen);
 const openMock = vi.mocked(open);
 const writeTextMock = vi.mocked(writeText);
 
@@ -28,6 +38,7 @@ describe('MarkboardIpcService', () => {
   beforeEach(() => {
     service = new MarkboardIpcService();
     invokeMock.mockReset();
+    listenMock.mockReset();
     openMock.mockReset();
     writeTextMock.mockReset();
   });
@@ -143,6 +154,55 @@ describe('MarkboardIpcService', () => {
       writeTextMock.mockResolvedValue(undefined);
       await expect(service.copyToClipboard('hola mundo')).resolves.toBeUndefined();
       expect(writeTextMock).toHaveBeenCalledWith('hola mundo');
+    });
+  });
+
+  describe('suscripción a eventos del watcher', () => {
+    it('onWorkspaceChanged escucha markboard://workspace-changed, reenvía el payload y devuelve unlisten', async () => {
+      const unlisten = vi.fn();
+      listenMock.mockResolvedValue(unlisten);
+      const handler = vi.fn<(payload: WorkspaceChangedPayload) => void>();
+
+      await expect(service.onWorkspaceChanged(handler)).resolves.toBe(unlisten);
+      expect(listenMock).toHaveBeenCalledWith(
+        'markboard://workspace-changed',
+        expect.any(Function),
+      );
+
+      const payload: WorkspaceChangedPayload = {
+        kind: 'incremental',
+        affectedProjects: ['p1'],
+      };
+      const eventCallback = listenMock.mock.calls[0]?.[1] as (event: {
+        payload: WorkspaceChangedPayload;
+      }) => void;
+      eventCallback({ payload });
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(payload);
+      expect(handler.mock.calls[0]?.[0]).toBe(payload);
+    });
+
+    it('onWatcherError escucha markboard://watcher-error y reenvía { message }', async () => {
+      const unlisten = vi.fn();
+      listenMock.mockResolvedValue(unlisten);
+      const handler = vi.fn<(payload: WatcherErrorPayload) => void>();
+
+      await expect(service.onWatcherError(handler)).resolves.toBe(unlisten);
+      expect(listenMock).toHaveBeenCalledWith(
+        'markboard://watcher-error',
+        expect.any(Function),
+      );
+
+      const payload: WatcherErrorPayload = { message: 'fallo del watcher' };
+      const eventCallback = listenMock.mock.calls[0]?.[1] as (event: {
+        payload: WatcherErrorPayload;
+      }) => void;
+      eventCallback({ payload });
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(payload);
+      expect(handler.mock.calls[0]?.[0]).toBe(payload);
     });
   });
 

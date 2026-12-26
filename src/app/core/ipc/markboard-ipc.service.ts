@@ -4,10 +4,16 @@
 
 import { Injectable } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import type { UnlistenFn } from '@tauri-apps/api/event';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { open } from '@tauri-apps/plugin-dialog';
 
-import { APP_ERROR_CODES } from '../models/markboard.models';
+import {
+  APP_ERROR_CODES,
+  WATCHER_ERROR_EVENT,
+  WORKSPACE_CHANGED_EVENT,
+} from '../models/markboard.models';
 import type {
   AppConfig,
   AppError,
@@ -21,6 +27,8 @@ import type {
   UiPrefs,
   UpdateTaskInput,
   UpdateTaskStatusInput,
+  WatcherErrorPayload,
+  WorkspaceChangedPayload,
 } from '../models/markboard.models';
 
 function isAppErrorCode(value: unknown): value is AppErrorCode {
@@ -82,6 +90,22 @@ export class MarkboardIpcService {
   /** Copia texto al portapapeles del sistema. */
   copyToClipboard(text: string): Promise<void> {
     return writeText(text);
+  }
+
+  /** Escucha cambios externos del workspace emitidos por el watcher. */
+  onWorkspaceChanged(
+    handler: (payload: WorkspaceChangedPayload) => void,
+  ): Promise<UnlistenFn> {
+    return listen<WorkspaceChangedPayload>(WORKSPACE_CHANGED_EVENT, (event) =>
+      handler(event.payload),
+    );
+  }
+
+  /** Escucha errores no recuperables del watcher. */
+  onWatcherError(handler: (payload: WatcherErrorPayload) => void): Promise<UnlistenFn> {
+    return listen<WatcherErrorPayload>(WATCHER_ERROR_EVENT, (event) =>
+      handler(event.payload),
+    );
   }
 
   /** Abre el selector nativo de carpeta raíz; `null` si el usuario cancela. */
