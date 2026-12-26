@@ -11,13 +11,14 @@ import {
 
 import { MarkboardIpcService } from './core/ipc/markboard-ipc.service';
 import { WorkspaceStore } from './core/state/workspace.store';
+import { KanbanBoardComponent } from './features/board/kanban-board.component';
 import { ProjectListComponent } from './features/projects/project-list.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ProjectListComponent],
+  imports: [ProjectListComponent, KanbanBoardComponent],
   template: `
     <div class="flex h-screen flex-col bg-neutral-50 text-neutral-900">
       <header
@@ -48,6 +49,14 @@ import { ProjectListComponent } from './features/projects/project-list.component
           (click)="rescan()"
         >
           Reescanear
+        </button>
+        <button
+          type="button"
+          class="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          [disabled]="selectedProjectId() === null"
+          (click)="newTask()"
+        >
+          Nueva tarea
         </button>
       </header>
 
@@ -102,11 +111,7 @@ import { ProjectListComponent } from './features/projects/project-list.component
               </p>
             </div>
           } @else {
-            <div
-              class="flex h-full items-center justify-center rounded-lg border border-dashed border-neutral-300 text-sm text-neutral-400"
-            >
-              El tablero Kanban se implementará en T-008.
-            </div>
+            <app-kanban-board class="block h-full" />
           }
         </main>
       </div>
@@ -121,6 +126,7 @@ export class AppComponent implements OnInit {
   readonly loading = this.store.loading;
   readonly rootDir = computed(() => this.store.config()?.rootDir ?? null);
   readonly projectCount = computed(() => this.store.projects().length);
+  readonly selectedProjectId = this.store.selectedProjectId;
 
   ngOnInit(): void {
     void this.store.init();
@@ -135,6 +141,11 @@ export class AppComponent implements OnInit {
 
   rescan(): void {
     void this.store.rescan();
+  }
+
+  /** Placeholder: se conectará al modal de creación de tareas en T-009. */
+  newTask(): void {
+    // Intencionalmente vacío hasta T-009.
   }
 
   clearError(): void {
