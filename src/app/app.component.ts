@@ -15,6 +15,7 @@ import type { TaskErrorItem, TaskItem } from './core/models/markboard.models';
 import { WorkspaceStore } from './core/state/workspace.store';
 import { KanbanBoardComponent } from './features/board/kanban-board.component';
 import { ProjectListComponent } from './features/projects/project-list.component';
+import { PromptModalComponent } from './features/prompts/prompt-modal.component';
 import { TaskModalComponent } from './features/task-modal/task-modal.component';
 import type { TaskModalMode } from './features/task-modal/task-modal.component';
 
@@ -28,7 +29,7 @@ interface ModalState {
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ProjectListComponent, KanbanBoardComponent, TaskModalComponent],
+  imports: [ProjectListComponent, KanbanBoardComponent, TaskModalComponent, PromptModalComponent],
   template: `
     <div class="flex h-screen flex-col bg-neutral-50 text-neutral-900">
       <header
@@ -67,6 +68,14 @@ interface ModalState {
           (click)="newTask()"
         >
           Nueva tarea
+        </button>
+        <button
+          type="button"
+          class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+          [disabled]="!canOpenPrompt()"
+          (click)="openPrompt()"
+        >
+          Generar prompt
         </button>
       </header>
 
@@ -138,6 +147,13 @@ interface ModalState {
           (close)="closeModal()"
         />
       }
+
+      @if (promptModalOpen()) {
+        <app-prompt-modal
+          [initialTaskId]="lastOpenedTaskId()"
+          (close)="closePromptModal()"
+        />
+      }
     </div>
   `,
 })
@@ -150,9 +166,16 @@ export class AppComponent implements OnInit {
   readonly rootDir = computed(() => this.store.config()?.rootDir ?? null);
   readonly projectCount = computed(() => this.store.projects().length);
   readonly selectedProjectId = this.store.selectedProjectId;
+  readonly canOpenPrompt = computed(
+    () => this.selectedProjectId() !== null && this.store.tasks().length > 0,
+  );
 
   /** Estado del modal (crear/editar/visor raw); `null` significa cerrado. */
   readonly modal = signal<ModalState | null>(null);
+  /** Estado de apertura del modal de prompts. */
+  readonly promptModalOpen = signal<boolean>(false);
+  /** Última tarea abierta/actualmente seleccionada en el tablero. */
+  readonly lastOpenedTaskId = signal<string | null>(null);
 
   ngOnInit(): void {
     void this.store.init();
@@ -176,6 +199,7 @@ export class AppComponent implements OnInit {
   openTask(taskId: string): void {
     const task = this.store.tasks().find((t) => t.id === taskId);
     if (task !== undefined) {
+      this.lastOpenedTaskId.set(taskId);
       this.modal.set({ mode: 'edit', task, errorItem: null });
     }
   }
@@ -189,6 +213,16 @@ export class AppComponent implements OnInit {
 
   closeModal(): void {
     this.modal.set(null);
+  }
+
+  openPrompt(): void {
+    if (this.canOpenPrompt()) {
+      this.promptModalOpen.set(true);
+    }
+  }
+
+  closePromptModal(): void {
+    this.promptModalOpen.set(false);
   }
 
   clearError(): void {
