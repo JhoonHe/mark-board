@@ -1,9 +1,12 @@
-//! Pruebas de flujo integrado de Fase 2 (tarea T-010). Renderizan `AppComponent`
-//! con sus componentes hijos reales (`ProjectList`, `KanbanBoard`, `TaskModal`)
-//! y el `WorkspaceStore` real, simulando únicamente la capa IPC
-//! (`MarkboardIpcService`). Verifican el recorrido completo de la UI:
-//! elegir carpeta → listar proyectos → seleccionar → arrastrar tarjeta →
+//! Pruebas de flujo integrado de Fase 2 (tarea T-010) y Fase 3 (tarea T-014).
+//! Renderizan `AppComponent` con sus componentes hijos reales (`ProjectList`,
+//! `KanbanBoard`, `TaskModal`, `PromptModal`), `WorkspaceStore` y `PromptsStore`
+//! reales, simulando únicamente la capa IPC (`MarkboardIpcService`).
+//! Fase 2: elegir carpeta → listar proyectos → seleccionar → arrastrar tarjeta →
 //! abrir modal editar → ver conflicto → ver archivo raw.
+//! Fase 3: abrir "Generar prompt" → elegir plantilla → rellenar variables
+//! manuales → ver vista previa → copiar, incluyendo sustitución en una sola
+//! pasada, llaves no válidas y error NOT_FOUND dentro de la UI.
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -17,8 +20,10 @@ import type {
   AppError,
   ProjectSummary,
   ProjectTasksResult,
+  RenderPromptInput,
   TaskErrorItem,
   TaskItem,
+  TemplateSummary,
 } from './core/models/markboard.models';
 import { WorkspaceStore } from './core/state/workspace.store';
 import { KanbanBoardComponent } from './features/board/kanban-board.component';
@@ -96,6 +101,9 @@ function makeIpcMock() {
     updateTaskStatus: vi.fn(),
     updateTask: vi.fn(),
     readTaskRaw: vi.fn(),
+    listTemplates: vi.fn(),
+    renderPrompt: vi.fn(),
+    copyToClipboard: vi.fn(),
     pickRootDirectory: vi.fn(),
     normalizeAppError: (err: unknown): AppError => real.normalizeAppError(err),
   };
@@ -107,12 +115,98 @@ function flushAsync(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function clickButton(el: HTMLElement, label: string): void {
+function findButton(el: HTMLElement, label: string): HTMLButtonElement {
   const btn = Array.from(el.querySelectorAll('button')).find((b) =>
     (b as HTMLElement).textContent?.includes(label),
   );
   expect(btn, `botón "${label}"`).toBeDefined();
-  (btn as HTMLButtonElement).click();
+  return btn as HTMLButtonElement;
+}
+
+function clickButton(el: HTMLElement, label: string): void {
+  findButton(el, label).click();
+}
+
+function waitDebounce(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 320));
+}
+
+const TEMPLATE_ARQUITECTO = `Actúa como arquitecto del proyecto **{{proyecto}}**.
+Revisa la tarea \`{{id}}\` ({{titulo}}). Lee \`{{ruta}}\` y \`docs/architecture.md\`.
+
+Contexto adicional: {{contexto}}
+
+Entrega solo la decisión de diseño y criterios de verificación concretos.`;
+
+const TEMPLATE_EJECUTOR = `Implementa la tarea \`{{id}}\` ({{titulo}}) en el proyecto **{{proyecto}}**.
+Lee \`AGENTS.md\` y \`{{ruta}}\`. Toca únicamente los archivos indicados.
+
+Restricciones: {{restricciones}}
+
+Al finalizar ejecuta las verificaciones indicadas y resume los cambios.`;
+
+function makePromptTemplates(): TemplateSummary[] {
+  return [
+    {
+      id: 'arquitecto',
+      fileName: 'arquitecto.md',
+      variables: ['proyecto', 'id', 'titulo', 'ruta', 'contexto'],
+    },
+    {
+      id: 'ejecutor',
+      fileName: 'ejecutor.md',
+      variables: ['proyecto', 'id', 'titulo', 'ruta', 'restricciones'],
+    },
+  ];
+}
+
+/**
+ * Simula `render_prompt` de Rust sobre un fixture conocido: resuelve variables
+ * automáticas desde el índice y las manuales desde `values`, en una sola
+ * pasada y dejando literales las llaves con sintaxis inválida.
+ */
+async function renderPromptWithFixture(
+  input: RenderPromptInput,
+  project: ProjectSummary,
+  task: TaskItem,
+  templateTexts: Record<string, string> = {
+    arquitecto: TEMPLATE_ARQUITECTO,
+    ejecutor: TEMPLATE_EJECUTOR,
+  },
+): Promise<string> {
+  const text = templateTexts[input.templateId];
+  if (text === undefined) {
+    throw {
+      code: 'NOT_FOUND',
+      message: 'recurso no encontrado: template',
+      details: { target: 'template' },
+    };
+  }
+
+  const automatic: Record<string, string> = {
+    proyecto: project.nombre,
+    id: task.id,
+    titulo: task.titulo,
+    ruta: task.ruta,
+  };
+
+  return text.replace(/\{\{([a-z0-9_]+)\}\}/g, (match: string, name: string) => {
+    if (Object.prototype.hasOwnProperty.call(automatic, name)) {
+      return automatic[name];
+    }
+    const value = input.values[name];
+    if (typeof value !== 'string' || value.trim() === '') {
+      throw {
+        code: 'INVALID_INPUT',
+        message: `valor de '${name}' no proporcionado o vacío`,
+        details: {
+          field: `values.${name}`,
+          reason: `valor de '${name}' no proporcionado o vacío`,
+        },
+      };
+    }
+    return value;
+  });
 }
 
 function dropEvent(task: TaskItem, from: string, to: string): CdkDragDrop<TaskItem[]> {
@@ -426,5 +520,262 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
       estado: 'pendiente',
       prioridad: 'media',
     });
+  });
+
+  it('abre Generar prompt, elige plantilla, rellena variables, ve la vista previa y copia (Fase 3)', async () => {
+    const project = makeProject({ nombre: 'Generador de Videos', dirName: 'p1' });
+    const task = makeTask({
+      id: 'T-001',
+      titulo: 'Pipeline de render',
+      ruta: 'tasks/T-001-pipeline-de-render.md',
+      fileName: 'T-001-pipeline-de-render.md',
+    });
+    ipc.getAppConfig.mockResolvedValue(
+      makeConfig({
+        rootDir: ROOT,
+        uiPrefs: { selectedProjectId: 'p1', theme: 'system' },
+      }),
+    );
+    ipc.scanWorkspace.mockResolvedValue([project]);
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([task], [], project));
+    ipc.listTemplates.mockResolvedValue(makePromptTemplates());
+    ipc.renderPrompt.mockImplementation((input: RenderPromptInput) =>
+      renderPromptWithFixture(input, project, task),
+    );
+    ipc.copyToClipboard.mockResolvedValue(undefined);
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    // Abrir "Generar prompt" desde el header con proyecto y tarea cargados.
+    clickButton(fixture.nativeElement, 'Generar prompt');
+    await flushAsync();
+    fixture.detectChanges();
+
+    expect(ipc.listTemplates).toHaveBeenCalledTimes(1);
+    const templateSelect = fixture.nativeElement.querySelector(
+      'select[name="templateId"]',
+    ) as HTMLSelectElement;
+    const taskSelect = fixture.nativeElement.querySelector(
+      'select[name="taskId"]',
+    ) as HTMLSelectElement;
+    expect(templateSelect.value).toBe('arquitecto');
+    expect(Array.from(templateSelect.options).map((o) => o.value)).toEqual([
+      'arquitecto',
+      'ejecutor',
+    ]);
+    expect(taskSelect.value).toBe('T-001');
+
+    // Variables reservadas nunca aparecen en el formulario manual.
+    expect(fixture.nativeElement.querySelector('input[name="proyecto"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('input[name="id"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('input[name="titulo"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('input[name="ruta"]')).toBeNull();
+
+    // Con la variable manual vacía, Copiar está deshabilitado.
+    expect(findButton(fixture.nativeElement, 'Copiar').disabled).toBe(true);
+
+    // Elegir la plantilla `ejecutor`.
+    templateSelect.value = 'ejecutor';
+    templateSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    const restrictionsInput = fixture.nativeElement.querySelector(
+      'input[name="restricciones"]',
+    ) as HTMLInputElement;
+    expect(restrictionsInput).not.toBeNull();
+    expect(findButton(fixture.nativeElement, 'Copiar').disabled).toBe(true);
+
+    // Rellenar la variable manual y esperar el render con debounce.
+    restrictionsInput.value = 'solo src/app';
+    restrictionsInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await waitDebounce();
+    fixture.detectChanges();
+
+    expect(ipc.renderPrompt).toHaveBeenCalledWith({
+      projectId: 'p1',
+      taskId: 'T-001',
+      templateId: 'ejecutor',
+      values: { restricciones: 'solo src/app' },
+    });
+
+    const pre = fixture.nativeElement.querySelector('pre') as HTMLElement;
+    expect(pre).not.toBeNull();
+    const preview = pre.textContent ?? '';
+    expect(preview).toContain('Generador de Videos');
+    expect(preview).toContain('T-001');
+    expect(preview).toContain('Pipeline de render');
+    expect(preview).toContain('tasks/T-001-pipeline-de-render.md');
+    expect(preview).toContain('solo src/app');
+    expect(preview).not.toContain('\\');
+    expect(preview).not.toContain('{{');
+
+    // Copiar: el botón se habilita y el portapapeles recibe el prompt final.
+    const copyButton = findButton(fixture.nativeElement, 'Copiar');
+    expect(copyButton.disabled).toBe(false);
+    copyButton.click();
+    await flushAsync();
+    fixture.detectChanges();
+
+    expect(ipc.copyToClipboard).toHaveBeenCalledTimes(1);
+    const clipboardText = ipc.copyToClipboard.mock.calls[0][0] as string;
+    expect(clipboardText).toBe(preview);
+    expect(clipboardText).not.toContain('{{');
+    expect(fixture.nativeElement.textContent).toContain('Copiado');
+  });
+
+  it('no re-expande un valor de usuario que contiene {{otra}} (sustitución en una sola pasada)', async () => {
+    const project = makeProject({ nombre: 'Generador de Videos' });
+    const task = makeTask({
+      id: 'T-001',
+      titulo: 'Pipeline de render',
+      ruta: 'tasks/T-001-pipeline-de-render.md',
+    });
+    ipc.getAppConfig.mockResolvedValue(
+      makeConfig({
+        rootDir: ROOT,
+        uiPrefs: { selectedProjectId: 'p1', theme: 'system' },
+      }),
+    );
+    ipc.scanWorkspace.mockResolvedValue([project]);
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([task], [], project));
+    ipc.listTemplates.mockResolvedValue(makePromptTemplates().filter((t) => t.id === 'arquitecto'));
+    ipc.renderPrompt.mockImplementation((input: RenderPromptInput) =>
+      renderPromptWithFixture(input, project, task),
+    );
+    ipc.copyToClipboard.mockResolvedValue(undefined);
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    clickButton(fixture.nativeElement, 'Generar prompt');
+    await flushAsync();
+    fixture.detectChanges();
+
+    const contextInput = fixture.nativeElement.querySelector(
+      'input[name="contexto"]',
+    ) as HTMLInputElement;
+    contextInput.value = 'lee {{ruta}} y {{otra}} sin expandir';
+    contextInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await waitDebounce();
+    fixture.detectChanges();
+
+    const preview = (fixture.nativeElement.querySelector('pre') as HTMLElement).textContent ?? '';
+    expect(preview).toContain('Contexto adicional: lee {{ruta}} y {{otra}} sin expandir');
+    // El {{ruta}} dentro del valor manual no se sustituye por la ruta real.
+    expect(preview).not.toContain('lee tasks/T-001-pipeline-de-render.md');
+
+    const copyButton = findButton(fixture.nativeElement, 'Copiar');
+    expect(copyButton.disabled).toBe(false);
+    copyButton.click();
+    await flushAsync();
+    fixture.detectChanges();
+
+    const clipboardText = ipc.copyToClipboard.mock.calls[0][0] as string;
+    expect(clipboardText).toContain('lee {{ruta}} y {{otra}} sin expandir');
+  });
+
+  it('deja literales las variables no válidas y no las pide en el formulario', async () => {
+    const project = makeProject({ nombre: 'Generador de Videos' });
+    const task = makeTask({ ruta: 'tasks/T-001-tarea-de-ejemplo.md' });
+    const literalText = '{{proyecto}} | {{}} | {{Nombre}} | {{dos palabras}} | {{contexto}}';
+    ipc.getAppConfig.mockResolvedValue(
+      makeConfig({
+        rootDir: ROOT,
+        uiPrefs: { selectedProjectId: 'p1', theme: 'system' },
+      }),
+    );
+    ipc.scanWorkspace.mockResolvedValue([project]);
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([task], [], project));
+    ipc.listTemplates.mockResolvedValue([
+      { id: 'literal', fileName: 'literal.md', variables: ['proyecto', 'contexto'] },
+    ]);
+    ipc.renderPrompt.mockImplementation((input: RenderPromptInput) =>
+      renderPromptWithFixture(input, project, task, { literal: literalText }),
+    );
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    clickButton(fixture.nativeElement, 'Generar prompt');
+    await flushAsync();
+    fixture.detectChanges();
+
+    // Solo la variable válida y manual `contexto` se solicita en el formulario.
+    expect(fixture.nativeElement.querySelector('input[name="contexto"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('input[name="Nombre"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('input[name="dos palabras"]')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('input[type="text"]')).toHaveLength(1);
+
+    const contextInput = fixture.nativeElement.querySelector(
+      'input[name="contexto"]',
+    ) as HTMLInputElement;
+    contextInput.value = 'ok';
+    contextInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await waitDebounce();
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).not.toContain('INVALID_INPUT');
+    const preview = (fixture.nativeElement.querySelector('pre') as HTMLElement).textContent ?? '';
+    expect(preview).toBe('Generador de Videos | {{}} | {{Nombre}} | {{dos palabras}} | ok');
+  });
+
+  it('muestra NOT_FOUND al renderizar una tarea inexistente sin romper la UI', async () => {
+    const project = makeProject({ nombre: 'Generador de Videos' });
+    const task = makeTask({ ruta: 'tasks/T-001-tarea-de-ejemplo.md' });
+    ipc.getAppConfig.mockResolvedValue(
+      makeConfig({
+        rootDir: ROOT,
+        uiPrefs: { selectedProjectId: 'p1', theme: 'system' },
+      }),
+    );
+    ipc.scanWorkspace.mockResolvedValue([project]);
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([task], [], project));
+    ipc.listTemplates.mockResolvedValue(makePromptTemplates().filter((t) => t.id === 'arquitecto'));
+    ipc.renderPrompt.mockRejectedValue({
+      code: 'NOT_FOUND',
+      message: 'recurso no encontrado: task',
+      details: { target: 'task' },
+    });
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    clickButton(fixture.nativeElement, 'Generar prompt');
+    await flushAsync();
+    fixture.detectChanges();
+
+    const contextInput = fixture.nativeElement.querySelector(
+      'input[name="contexto"]',
+    ) as HTMLInputElement;
+    contextInput.value = 'contexto válido';
+    contextInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await waitDebounce();
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('NOT_FOUND');
+    expect(text).toContain('recurso no encontrado: task');
+    // El modal sigue abierto y la app principal permanece operativa.
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(text).toContain('MarkBoard');
+    expect(text).toContain('T-001');
+
+    clickButton(fixture.nativeElement, 'Cerrar');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('T-001');
+    expect(fixture.nativeElement.textContent).toContain('Tarea de ejemplo');
   });
 });
