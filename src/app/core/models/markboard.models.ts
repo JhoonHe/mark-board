@@ -121,6 +121,22 @@ export interface RenderPromptInput {
 /** Variables automáticas reservadas (docs/formato.md §5.2). */
 export const RESERVED_PROMPT_VARS: readonly string[] = ['proyecto', 'id', 'titulo', 'ruta'];
 
+// --- Eventos Tauri de Fase 4 (docs/architecture.md §3.4) -------------------
+
+export type WorkspaceChangeKind = 'incremental' | 'rescan';
+
+export interface WorkspaceChangedPayload {
+  kind: WorkspaceChangeKind;
+  affectedProjects: string[];
+}
+
+export interface WatcherErrorPayload {
+  message: string;
+}
+
+export const WORKSPACE_CHANGED_EVENT = 'markboard://workspace-changed' as const;
+export const WATCHER_ERROR_EVENT = 'markboard://watcher-error' as const;
+
 // --- Errores IPC (docs/architecture.md §4) ---------------------------------
 
 /** Códigos de error estables del contrato IPC. */

@@ -194,3 +194,86 @@ pub struct RenderPromptInput {
     /// Valores de las variables personalizadas (clave = nombre de variable).
     pub values: HashMap<String, String>,
 }
+
+// --- Eventos Tauri de Fase 4 (docs/architecture.md §3.4) -------------------
+
+/// Nombre del evento emitido tras aplicar cambios externos reales.
+pub const WORKSPACE_CHANGED_EVENT: &str = "markboard://workspace-changed";
+
+/// Nombre del evento emitido ante errores no recuperables del watcher.
+pub const WATCHER_ERROR_EVENT: &str = "markboard://watcher-error";
+
+/// Tipo de cambio notificado en `markboard://workspace-changed`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceChangeKind {
+    Incremental,
+    Rescan,
+}
+
+/// Payload de `markboard://workspace-changed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceChangedPayload {
+    pub kind: WorkspaceChangeKind,
+    pub affected_projects: Vec<String>,
+}
+
+/// Payload de `markboard://watcher-error`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatcherErrorPayload {
+    pub message: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspace_changed_payload_serializa_incremental() {
+        let payload = WorkspaceChangedPayload {
+            kind: WorkspaceChangeKind::Incremental,
+            affected_projects: vec!["proyecto-a".to_string()],
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "kind": "incremental",
+                "affectedProjects": ["proyecto-a"]
+            })
+        );
+    }
+
+    #[test]
+    fn workspace_changed_payload_serializa_rescan() {
+        let payload = WorkspaceChangedPayload {
+            kind: WorkspaceChangeKind::Rescan,
+            affected_projects: vec!["proyecto-a".to_string(), "proyecto-b".to_string()],
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "kind": "rescan",
+                "affectedProjects": ["proyecto-a", "proyecto-b"]
+            })
+        );
+    }
+
+    #[test]
+    fn watcher_error_payload_serializa_message() {
+        let payload = WatcherErrorPayload {
+            message: "Watcher detenido".to_string(),
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(json, serde_json::json!({ "message": "Watcher detenido" }));
+    }
+
+    #[test]
+    fn constantes_de_eventos_coinciden_con_el_contrato() {
+        assert_eq!(WORKSPACE_CHANGED_EVENT, "markboard://workspace-changed");
+        assert_eq!(WATCHER_ERROR_EVENT, "markboard://watcher-error");
+    }
+}
