@@ -7,18 +7,28 @@ import {
   computed,
   inject,
   OnInit,
+  signal,
 } from '@angular/core';
 
 import { MarkboardIpcService } from './core/ipc/markboard-ipc.service';
+import type { TaskErrorItem, TaskItem } from './core/models/markboard.models';
 import { WorkspaceStore } from './core/state/workspace.store';
 import { KanbanBoardComponent } from './features/board/kanban-board.component';
 import { ProjectListComponent } from './features/projects/project-list.component';
+import { TaskModalComponent } from './features/task-modal/task-modal.component';
+import type { TaskModalMode } from './features/task-modal/task-modal.component';
+
+interface ModalState {
+  mode: TaskModalMode;
+  task: TaskItem | null;
+  errorItem: TaskErrorItem | null;
+}
 
 @Component({
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ProjectListComponent, KanbanBoardComponent],
+  imports: [ProjectListComponent, KanbanBoardComponent, TaskModalComponent],
   template: `
     <div class="flex h-screen flex-col bg-neutral-50 text-neutral-900">
       <header
@@ -111,10 +121,23 @@ import { ProjectListComponent } from './features/projects/project-list.component
               </p>
             </div>
           } @else {
-            <app-kanban-board class="block h-full" />
+            <app-kanban-board
+              class="block h-full"
+              (openTask)="openTask($event)"
+              (openRawFile)="openRawFile($event)"
+            />
           }
         </main>
       </div>
+
+      @if (modal(); as m) {
+        <app-task-modal
+          [mode]="m.mode"
+          [task]="m.task"
+          [errorItem]="m.errorItem"
+          (close)="closeModal()"
+        />
+      }
     </div>
   `,
 })
@@ -127,6 +150,9 @@ export class AppComponent implements OnInit {
   readonly rootDir = computed(() => this.store.config()?.rootDir ?? null);
   readonly projectCount = computed(() => this.store.projects().length);
   readonly selectedProjectId = this.store.selectedProjectId;
+
+  /** Estado del modal (crear/editar/visor raw); `null` significa cerrado. */
+  readonly modal = signal<ModalState | null>(null);
 
   ngOnInit(): void {
     void this.store.init();
@@ -143,9 +169,26 @@ export class AppComponent implements OnInit {
     void this.store.rescan();
   }
 
-  /** Placeholder: se conectará al modal de creación de tareas en T-009. */
   newTask(): void {
-    // Intencionalmente vacío hasta T-009.
+    this.modal.set({ mode: 'create', task: null, errorItem: null });
+  }
+
+  openTask(taskId: string): void {
+    const task = this.store.tasks().find((t) => t.id === taskId);
+    if (task !== undefined) {
+      this.modal.set({ mode: 'edit', task, errorItem: null });
+    }
+  }
+
+  openRawFile(ruta: string): void {
+    const errorItem = this.store.taskErrors().find((e) => e.ruta === ruta);
+    if (errorItem !== undefined) {
+      this.modal.set({ mode: 'raw', task: null, errorItem });
+    }
+  }
+
+  closeModal(): void {
+    this.modal.set(null);
   }
 
   clearError(): void {
