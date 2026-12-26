@@ -24,6 +24,8 @@ import type {
   TaskErrorItem,
   TaskItem,
   TemplateSummary,
+  WatcherErrorPayload,
+  WorkspaceChangedPayload,
 } from './core/models/markboard.models';
 import { WorkspaceStore } from './core/state/workspace.store';
 import { KanbanBoardComponent } from './features/board/kanban-board.component';
@@ -750,6 +752,173 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
 
     expect(unlistenWorkspace).toHaveBeenCalledTimes(1);
     expect(unlistenWatcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('actualiza el tablero automáticamente ante workspace-changed incremental sin pulsar Reescanear', async () => {
+    const project = makeProject();
+    const task = makeTask({ estado: 'pendiente' });
+    const updatedProject = makeProject({
+      nombre: 'Proyecto 1 Renombrado',
+      taskCounts: { pendiente: 0, enCurso: 0, enRevision: 0, hecha: 1 },
+    });
+    const updatedTask = makeTask({ estado: 'hecha', hash: 'hash-002' });
+
+    let onWorkspaceChanged!: (payload: WorkspaceChangedPayload) => void;
+    ipc.onWorkspaceChanged.mockImplementation((handler) => {
+      onWorkspaceChanged = handler;
+      return Promise.resolve(() => {});
+    });
+    ipc.getAppConfig.mockResolvedValue(
+      makeConfig({
+        rootDir: ROOT,
+        uiPrefs: { selectedProjectId: 'p1', theme: 'system' },
+      }),
+    );
+    ipc.scanWorkspace.mockResolvedValue([project]);
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([task], [], project));
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    expect(onWorkspaceChanged).toBeDefined();
+    expect(store.tasks()[0]?.estado).toBe('pendiente');
+    expect(board(fixture).tasksByStatus().pendiente.map((t) => t.id)).toEqual(['T-001']);
+    expect(board(fixture).tasksByStatus().hecha).toEqual([]);
+    const scansBefore = ipc.scanWorkspace.mock.calls.length;
+
+    // El índice de Rust ya actualizado responde con la tarea en `hecha`.
+    ipc.listProjects.mockResolvedValue([updatedProject]);
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([updatedTask], [], updatedProject));
+
+    onWorkspaceChanged({
+      kind: 'incremental',
+      affectedProjects: ['p1'],
+    });
+    await flushAsync();
+    await flushAsync();
+    fixture.detectChanges();
+
+    // Refresco automático: list_projects + get_project_tasks, sin scan_workspace.
+    expect(ipc.listProjects).toHaveBeenCalledTimes(1);
+    expect(ipc.getProjectTasks).toHaveBeenCalledTimes(2);
+    expect(ipc.scanWorkspace).toHaveBeenCalledTimes(scansBefore);
+
+    expect(store.tasks()).toHaveLength(1);
+    expect(store.tasks()[0]?.estado).toBe('hecha');
+    expect(store.projects()[0]?.taskCounts).toEqual({
+      pendiente: 0,
+      enCurso: 0,
+      enRevision: 0,
+      hecha: 1,
+    });
+    // La barra lateral refleja el nombre actualizado del proyecto.
+    expect(store.projects()[0]?.nombre).toBe('Proyecto 1 Renombrado');
+    expect(fixture.nativeElement.textContent).toContain('Proyecto 1 Renombrado');
+    // El tablero se movió solo de `pendiente` a `hecha` y no aparece ningún error.
+    expect(board(fixture).tasksByStatus().pendiente).toEqual([]);
+    expect(board(fixture).tasksByStatus().hecha.map((t) => t.id)).toEqual(['T-001']);
+    expect(store.error()).toBeNull();
+    expect(store.conflict()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('muestra el banner role=alert de watcher-error y Cerrar lo oculta', async () => {
+    let onWatcherError!: (payload: WatcherErrorPayload) => void;
+    ipc.onWatcherError.mockImplementation((handler) => {
+      onWatcherError = handler;
+      return Promise.resolve(() => {});
+    });
+    ipc.getAppConfig.mockResolvedValue(makeConfig());
+    ipc.scanWorkspace.mockResolvedValue([]);
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    expect(onWatcherError).toBeDefined();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+
+    onWatcherError({ message: 'error del watcher: acceso denegado' });
+    fixture.detectChanges();
+
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert).not.toBeNull();
+    expect(alert.textContent).toContain('error del watcher: acceso denegado');
+    expect(store.watcherError()).toBe('error del watcher: acceso denegado');
+
+    clickButton(alert, 'Cerrar');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+    expect(store.watcherError()).toBeNull();
+  });
+
+  it('un refresco automático no cierra el modal de edición ni pisa el borrador', async () => {
+    const project = makeProject();
+    const task = makeTask({ titulo: 'Título original', estado: 'pendiente' });
+    const refreshedTask = makeTask({
+      titulo: 'Cambio externo',
+      estado: 'en_curso',
+      hash: 'hash-externo',
+    });
+    const refreshedProject = makeProject({
+      taskCounts: { pendiente: 0, enCurso: 1, enRevision: 0, hecha: 0 },
+    });
+
+    let onWorkspaceChanged!: (payload: WorkspaceChangedPayload) => void;
+    ipc.onWorkspaceChanged.mockImplementation((handler) => {
+      onWorkspaceChanged = handler;
+      return Promise.resolve(() => {});
+    });
+    ipc.getAppConfig.mockResolvedValue(
+      makeConfig({
+        rootDir: ROOT,
+        uiPrefs: { selectedProjectId: 'p1', theme: 'system' },
+      }),
+    );
+    ipc.scanWorkspace.mockResolvedValue([project]);
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([task], [], project));
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    // Abrir el modal de edición y escribir un borrador sin guardar.
+    const card = fixture.nativeElement.querySelector('app-task-card') as HTMLElement;
+    card.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Editar tarea');
+
+    const tituloInput = fixture.nativeElement.querySelector(
+      'input[name="titulo"]',
+    ) as HTMLInputElement;
+    tituloInput.value = 'Borrador local';
+    tituloInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Cambio externo mientras el modal sigue abierto.
+    ipc.listProjects.mockResolvedValue([refreshedProject]);
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([refreshedTask], [], refreshedProject));
+    onWorkspaceChanged({
+      kind: 'incremental',
+      affectedProjects: ['p1'],
+    });
+    await flushAsync();
+    await flushAsync();
+    fixture.detectChanges();
+
+    // El tablero/estado se refresca detrás, pero el modal y su borrador siguen abiertos.
+    expect(ipc.listProjects).toHaveBeenCalledTimes(1);
+    expect(store.tasks()[0]?.titulo).toBe('Cambio externo');
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Editar tarea');
+    const after = fixture.nativeElement.querySelector(
+      'input[name="titulo"]',
+    ) as HTMLInputElement;
+    expect(after.value).toBe('Borrador local');
   });
 
   it('muestra NOT_FOUND al renderizar una tarea inexistente sin romper la UI', async () => {
