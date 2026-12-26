@@ -10,11 +10,17 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
   open: vi.fn(),
 }));
 
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+  writeText: vi.fn(),
+}));
+
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 
 const invokeMock = vi.mocked(invoke);
 const openMock = vi.mocked(open);
+const writeTextMock = vi.mocked(writeText);
 
 describe('MarkboardIpcService', () => {
   let service: MarkboardIpcService;
@@ -23,6 +29,7 @@ describe('MarkboardIpcService', () => {
     service = new MarkboardIpcService();
     invokeMock.mockReset();
     openMock.mockReset();
+    writeTextMock.mockReset();
   });
 
   describe('comandos IPC', () => {
@@ -98,6 +105,24 @@ describe('MarkboardIpcService', () => {
         ruta: 'tasks/T-001-x.md',
       });
     });
+
+    it('listTemplates invoca list_templates', async () => {
+      invokeMock.mockResolvedValue([]);
+      await expect(service.listTemplates()).resolves.toEqual([]);
+      expect(invokeMock).toHaveBeenCalledWith('list_templates');
+    });
+
+    it('renderPrompt invoca render_prompt con { input }', async () => {
+      const input = {
+        projectId: 'p1',
+        taskId: 'T-001',
+        templateId: 'arquitecto',
+        values: { contexto: 'hola' },
+      };
+      invokeMock.mockResolvedValue('Prompt generado');
+      await expect(service.renderPrompt(input)).resolves.toBe('Prompt generado');
+      expect(invokeMock).toHaveBeenCalledWith('render_prompt', { input });
+    });
   });
 
   describe('pickRootDirectory', () => {
@@ -110,6 +135,14 @@ describe('MarkboardIpcService', () => {
     it('devuelve null al cancelar', async () => {
       openMock.mockResolvedValue(null);
       await expect(service.pickRootDirectory()).resolves.toBeNull();
+    });
+  });
+
+  describe('copyToClipboard', () => {
+    it('delega en writeText del plugin de portapapeles', async () => {
+      writeTextMock.mockResolvedValue(undefined);
+      await expect(service.copyToClipboard('hola mundo')).resolves.toBeUndefined();
+      expect(writeTextMock).toHaveBeenCalledWith('hola mundo');
     });
   });
 

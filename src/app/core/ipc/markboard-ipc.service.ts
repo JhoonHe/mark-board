@@ -4,6 +4,7 @@
 
 import { Injectable } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { open } from '@tauri-apps/plugin-dialog';
 
 import { APP_ERROR_CODES } from '../models/markboard.models';
@@ -14,7 +15,9 @@ import type {
   CreateTaskInput,
   ProjectSummary,
   ProjectTasksResult,
+  RenderPromptInput,
   TaskItem,
+  TemplateSummary,
   UiPrefs,
   UpdateTaskInput,
   UpdateTaskStatusInput,
@@ -64,6 +67,21 @@ export class MarkboardIpcService {
 
   readTaskRaw(projectId: string, ruta: string): Promise<string> {
     return this.call<string>('read_task_raw', { projectId, ruta });
+  }
+
+  /** Lista las plantillas de prompts (`_plantillas/*.md`). */
+  listTemplates(): Promise<TemplateSummary[]> {
+    return this.call<TemplateSummary[]>('list_templates');
+  }
+
+  /** Renderiza un prompt resolviendo variables de plantilla. */
+  renderPrompt(input: RenderPromptInput): Promise<string> {
+    return this.call<string>('render_prompt', { input });
+  }
+
+  /** Copia texto al portapapeles del sistema. */
+  copyToClipboard(text: string): Promise<void> {
+    return writeText(text);
   }
 
   /** Abre el selector nativo de carpeta raíz; `null` si el usuario cancela. */

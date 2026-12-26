@@ -98,6 +98,29 @@ export interface UpdateTaskInput {
   body?: string;
 }
 
+// --- Plantillas y prompts (Fase 3, docs/formato.md §5) --------------------
+
+/** Resumen de una plantilla de prompt (`_plantillas/*.md`). */
+export interface TemplateSummary {
+  /** Nombre de archivo sin `.md` (identificador de plantilla). */
+  id: string;
+  fileName: string;
+  /** Variables `{{nombre}}` detectadas, en orden de primera aparición y sin duplicados. */
+  variables: string[];
+}
+
+/** Entrada para renderizar un prompt resolviendo variables de plantilla. */
+export interface RenderPromptInput {
+  projectId: string;
+  taskId: string;
+  templateId: string;
+  /** Valores de las variables personalizadas (clave = nombre de variable). */
+  values: Record<string, string>;
+}
+
+/** Variables automáticas reservadas (docs/formato.md §5.2). */
+export const RESERVED_PROMPT_VARS: readonly string[] = ['proyecto', 'id', 'titulo', 'ruta'];
+
 // --- Errores IPC (docs/architecture.md §4) ---------------------------------
 
 /** Códigos de error estables del contrato IPC. */
