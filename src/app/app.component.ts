@@ -1,9 +1,143 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+//! Shell principal de MarkBoard: header compacto, banner de errores globales,
+//! sidebar con la lista de proyectos y área principal (tablero Kanban en T-008).
+
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnInit,
+} from '@angular/core';
+
+import { MarkboardIpcService } from './core/ipc/markboard-ipc.service';
+import { WorkspaceStore } from './core/state/workspace.store';
+import { ProjectListComponent } from './features/projects/project-list.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<h1 class="text-2xl font-bold">MarkBoard</h1>`,
+  imports: [ProjectListComponent],
+  template: `
+    <div class="flex h-screen flex-col bg-neutral-50 text-neutral-900">
+      <header
+        class="flex shrink-0 items-center gap-3 border-b border-neutral-200 bg-white px-4 py-3"
+      >
+        <h1 class="text-lg font-bold tracking-tight">MarkBoard</h1>
+
+        <div class="min-w-0 flex-1">
+          @if (rootDir(); as dir) {
+            <p class="truncate text-sm text-neutral-500" [title]="dir">{{ dir }}</p>
+          } @else {
+            <p class="text-sm text-neutral-400">Sin carpeta raíz seleccionada</p>
+          }
+        </div>
+
+        <button
+          type="button"
+          class="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          [disabled]="loading()"
+          (click)="chooseRootDir()"
+        >
+          Elegir carpeta
+        </button>
+        <button
+          type="button"
+          class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+          [disabled]="loading()"
+          (click)="rescan()"
+        >
+          Reescanear
+        </button>
+      </header>
+
+      @if (error(); as err) {
+        <div
+          class="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+          role="alert"
+        >
+          <span class="min-w-0 truncate">{{ err.message }}</span>
+          <button type="button" class="shrink-0 font-medium underline" (click)="clearError()">
+            Cerrar
+          </button>
+        </div>
+      }
+
+      <div class="flex min-h-0 flex-1">
+        <aside class="flex w-72 shrink-0 flex-col border-r border-neutral-200 bg-white">
+          <div
+            class="shrink-0 border-b border-neutral-200 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500"
+          >
+            Proyectos
+          </div>
+          <app-project-list class="block min-h-0 flex-1" />
+        </aside>
+
+        <main class="min-w-0 flex-1 overflow-auto p-6">
+          @if (rootDir() === null) {
+            <div class="flex h-full flex-col items-center justify-center gap-3 text-center">
+              <p class="text-lg font-semibold">Elige una carpeta raíz</p>
+              <p class="max-w-md text-sm text-neutral-500">
+                Cada subcarpeta que contenga un archivo
+                <code class="rounded bg-neutral-100 px-1">project.md</code> se tratará como un
+                proyecto.
+              </p>
+              <button
+                type="button"
+                class="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                [disabled]="loading()"
+                (click)="chooseRootDir()"
+              >
+                Elegir carpeta
+              </button>
+            </div>
+          } @else if (projectCount() === 0) {
+            <div class="flex h-full flex-col items-center justify-center gap-3 text-center">
+              <p class="text-lg font-semibold">No se detectaron proyectos</p>
+              <p class="max-w-md text-sm text-neutral-500">
+                Cada subcarpeta de la carpeta raíz que contenga un archivo
+                <code class="rounded bg-neutral-100 px-1">project.md</code> se tratará como un
+                proyecto. Crea una subcarpeta con su
+                <code class="rounded bg-neutral-100 px-1">project.md</code> y pulsa «Reescanear».
+              </p>
+            </div>
+          } @else {
+            <div
+              class="flex h-full items-center justify-center rounded-lg border border-dashed border-neutral-300 text-sm text-neutral-400"
+            >
+              El tablero Kanban se implementará en T-008.
+            </div>
+          }
+        </main>
+      </div>
+    </div>
+  `,
 })
-export class AppComponent {}
+export class AppComponent implements OnInit {
+  private readonly store = inject(WorkspaceStore);
+  private readonly ipc = inject(MarkboardIpcService);
+
+  readonly error = this.store.error;
+  readonly loading = this.store.loading;
+  readonly rootDir = computed(() => this.store.config()?.rootDir ?? null);
+  readonly projectCount = computed(() => this.store.projects().length);
+
+  ngOnInit(): void {
+    void this.store.init();
+  }
+
+  async chooseRootDir(): Promise<void> {
+    const path = await this.ipc.pickRootDirectory();
+    if (path !== null) {
+      await this.store.selectRootDir(path);
+    }
+  }
+
+  rescan(): void {
+    void this.store.rescan();
+  }
+
+  clearError(): void {
+    this.store.clearError();
+  }
+}
