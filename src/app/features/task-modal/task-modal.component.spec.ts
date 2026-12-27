@@ -121,6 +121,15 @@ describe('TaskModalComponent', () => {
       sub.unsubscribe();
     });
 
+    it('muestra la fecha creada únicamente dentro del modal de edición', () => {
+      fixture.componentRef.setInput('mode', 'edit');
+      fixture.componentRef.setInput('task', makeTask({ creada: '2026-12-25' }));
+      fixture.detectChanges();
+
+      const text = fixture.nativeElement.textContent as string;
+      expect(text).toContain('Creada: 2026-12-25');
+    });
+
     it('deshabilita Guardar cuando no hay cambios', () => {
       fixture.componentRef.setInput('mode', 'edit');
       fixture.componentRef.setInput('task', makeTask());
@@ -267,6 +276,20 @@ describe('TaskModalComponent', () => {
       expect(fixture.nativeElement.querySelector('textarea')).toBeNull();
       expect(fixture.nativeElement.querySelector('select')).toBeNull();
       expect(findButton(fixture.nativeElement, 'Guardar')).toBeUndefined();
+    });
+
+    it('abre el visor raw de un archivo válido usando task.ruta', async () => {
+      readTaskRaw.mockResolvedValue('---\nid: T-001\n---\ncontenido válido');
+      fixture.componentRef.setInput('mode', 'raw');
+      fixture.componentRef.setInput('task', makeTask());
+      fixture.detectChanges();
+      await flushAsync();
+      fixture.detectChanges();
+
+      expect(readTaskRaw).toHaveBeenCalledWith('tasks/T-001-tarea-de-ejemplo.md');
+      expect(fixture.nativeElement.textContent).toContain('contenido válido');
+      expect(fixture.nativeElement.querySelector('pre')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('input')).toBeNull();
     });
 
     it('muestra el mensaje de ID duplicado en el visor raw', async () => {

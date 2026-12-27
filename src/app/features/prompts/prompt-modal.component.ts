@@ -17,6 +17,7 @@ import {
 
 import { WorkspaceStore } from '../../core/state/workspace.store';
 import { PromptsStore } from '../../core/state/prompts.store';
+import { IconComponent } from '../../shared/icon.component';
 
 const RENDER_DEBOUNCE_MS = 250;
 const PREVIEW_PLACEHOLDER = 'La vista previa aparece aquí';
@@ -25,6 +26,7 @@ const PREVIEW_PLACEHOLDER = 'La vista previa aparece aquí';
   selector: 'app-prompt-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent],
   template: `
     <div
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 dark:bg-black/60"
@@ -41,11 +43,11 @@ const PREVIEW_PLACEHOLDER = 'La vista previa aparece aquí';
           <h2 class="text-base font-semibold text-neutral-900 dark:text-neutral-100">Generar prompt</h2>
           <button
             type="button"
-            class="rounded-md px-2 py-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+            class="rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
             aria-label="Cerrar"
             (click)="close.emit()"
           >
-            ✕
+            <app-icon name="x" [size]="16" />
           </button>
         </header>
 

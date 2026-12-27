@@ -74,6 +74,32 @@ describe('PromptsStore', () => {
       expect(store.selectedTemplateId()).toBeNull();
       expect(store.selectedTemplate()).toBeNull();
     });
+
+    it('prefiere opencode-implementar en la carga inicial cuando existe', async () => {
+      listTemplates.mockResolvedValue([
+        makeTemplate({ id: 'arquitecto', fileName: 'arquitecto.md' }),
+        makeTemplate({ id: 'opencode-implementar', fileName: 'opencode-implementar.md' }),
+        makeTemplate({ id: 'revisor', fileName: 'revisor.md' }),
+      ]);
+
+      await store.loadTemplates();
+
+      expect(store.selectedTemplateId()).toBe('opencode-implementar');
+    });
+
+    it('conserva la plantilla seleccionada al recargar si sigue existiendo', async () => {
+      listTemplates.mockResolvedValue([
+        makeTemplate({ id: 'arquitecto', fileName: 'arquitecto.md' }),
+        makeTemplate({ id: 'opencode-implementar', fileName: 'opencode-implementar.md' }),
+      ]);
+      await store.loadTemplates();
+      expect(store.selectedTemplateId()).toBe('opencode-implementar');
+
+      store.selectTemplate('arquitecto');
+      await store.loadTemplates();
+
+      expect(store.selectedTemplateId()).toBe('arquitecto');
+    });
   });
 
   describe('manualVariables', () => {
@@ -158,6 +184,54 @@ describe('PromptsStore', () => {
       expect(renderPrompt).not.toHaveBeenCalled();
       expect(copyToClipboard).toHaveBeenCalledWith('ya renderizado');
       expect(store.copied()).toBe(true);
+    });
+  });
+
+  describe('copyTaskPrompt', () => {
+    it('renderiza con la plantilla activa sin variables manuales y copia al portapapeles', async () => {
+      store.templates.set([
+        makeTemplate({ id: 'opencode-implementar', fileName: 'opencode-implementar.md' }),
+      ]);
+      store.selectedTemplateId.set('opencode-implementar');
+      renderPrompt.mockResolvedValue('Prompt directo');
+      copyToClipboard.mockResolvedValue(undefined);
+
+      const used = await store.copyTaskPrompt('p1', 'T-001');
+
+      expect(used).toBe('opencode-implementar');
+      expect(renderPrompt).toHaveBeenCalledWith({
+        projectId: 'p1',
+        taskId: 'T-001',
+        templateId: 'opencode-implementar',
+        values: {},
+      });
+      expect(copyToClipboard).toHaveBeenCalledWith('Prompt directo');
+      expect(store.copied()).toBe(true);
+      expect(store.error()).toBeNull();
+    });
+
+    it('devuelve null y expone el error si no hay plantilla activa', async () => {
+      const used = await store.copyTaskPrompt('p1', 'T-001');
+
+      expect(used).toBeNull();
+      expect(renderPrompt).not.toHaveBeenCalled();
+      expect(store.error()?.code).toBe('INVALID_INPUT');
+      expect(store.error()?.message).toContain('no hay plantilla activa');
+    });
+
+    it('devuelve null y conserva el error del backend si falla el render', async () => {
+      store.selectedTemplateId.set('opencode-implementar');
+      renderPrompt.mockRejectedValue({
+        code: 'INVALID_INPUT',
+        message: "valor de 'contexto' no proporcionado o vacío",
+        details: { field: 'values.contexto', reason: 'vacío' },
+      });
+
+      const used = await store.copyTaskPrompt('p1', 'T-001');
+
+      expect(used).toBeNull();
+      expect(copyToClipboard).not.toHaveBeenCalled();
+      expect(store.error()?.code).toBe('INVALID_INPUT');
     });
   });
 

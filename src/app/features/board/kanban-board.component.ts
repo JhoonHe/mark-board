@@ -1,14 +1,16 @@
 //! Tablero Kanban de 4 columnas fijas (`pendiente`, `en_curso`, `en_revision`,
-//! `hecha`) con arrastre entre columnas (solo cambia `estado`), banner de
-//! conflicto y panel colapsable de archivos con error. Delega toda la
-//! persistencia en `WorkspaceStore`.
+//! `hecha`) con arrastre entre columnas (solo cambia `estado`), estados vacíos
+//! ilustrados, banner de conflicto y panel colapsable de archivos con error.
+//! Delega toda la persistencia en `WorkspaceStore`.
 
-import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { CdkDrag, CdkDropList, CdkDropListGroup } from '@angular/cdk/drag-drop';
 import type { CdkDragDrop } from '@angular/cdk/drag-drop';
 
 import type { TaskErrorItem, TaskItem, TaskStatus } from '../../core/models/markboard.models';
 import { WorkspaceStore } from '../../core/state/workspace.store';
+import type { IconName } from '../../shared/icon.component';
+import { IconComponent } from '../../shared/icon.component';
 import { TaskCardComponent } from './task-card.component';
 
 interface ColumnDef {
@@ -30,11 +32,32 @@ const STATUS_KEYS: Record<TaskStatus, true> = {
   hecha: true,
 };
 
+const EMPTY_TEXT: Record<TaskStatus, string> = {
+  pendiente: 'Sin tareas pendientes',
+  en_curso: 'Sin tareas en curso',
+  en_revision: 'Sin tareas en revisión',
+  hecha: 'Completadas',
+};
+
+const EMPTY_ICON: Record<TaskStatus, IconName> = {
+  pendiente: 'inbox',
+  en_curso: 'loader',
+  en_revision: 'eye',
+  hecha: 'circle-check',
+};
+
+const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
+  pendiente: 'bg-sky-500',
+  en_curso: 'bg-amber-500',
+  en_revision: 'bg-violet-500',
+  hecha: 'bg-emerald-500',
+};
+
 @Component({
   selector: 'app-kanban-board',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CdkDropListGroup, CdkDropList, CdkDrag, TaskCardComponent],
+  imports: [CdkDropListGroup, CdkDropList, CdkDrag, TaskCardComponent, IconComponent],
   template: `
     <div class="flex h-full min-h-0 flex-col gap-3">
       @if (conflict(); as c) {
@@ -42,12 +65,15 @@ const STATUS_KEYS: Record<TaskStatus, true> = {
           class="flex shrink-0 items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-800 dark:border-red-800/70 dark:bg-red-950/40 dark:text-red-200"
           role="alert"
         >
-          <span class="min-w-0 truncate">
-            Conflicto:
-            @if (conflictPath(); as path) {
-              <code class="rounded bg-red-100 px-1 dark:bg-red-900/60 dark:text-red-100">{{ path }}</code>
-            }
-            {{ c.message }}
+          <span class="flex min-w-0 items-center gap-2">
+            <app-icon name="alert-triangle" [size]="15" />
+            <span class="min-w-0 truncate">
+              Conflicto:
+              @if (conflictPath(); as path) {
+                <code class="rounded bg-red-100 px-1 dark:bg-red-900/60 dark:text-red-100">{{ path }}</code>
+              }
+              {{ c.message }}
+            </span>
           </span>
           <button
             type="button"
@@ -61,12 +87,13 @@ const STATUS_KEYS: Record<TaskStatus, true> = {
 
       @if (selectedProjectId() === null) {
         <div
-          class="flex flex-1 items-center justify-center rounded-lg border border-dashed border-neutral-300 text-sm text-neutral-400 dark:border-neutral-700 dark:text-neutral-500"
+          class="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-neutral-300 text-sm text-neutral-400 dark:border-neutral-700 dark:text-neutral-500"
         >
-          Selecciona un proyecto para ver su tablero.
+          <app-icon name="layout-dashboard" [size]="24" />
+          <span>Selecciona un proyecto para ver su tablero.</span>
         </div>
       } @else {
-        <div cdkDropListGroup class="flex min-h-0 flex-1 gap-4 overflow-x-auto">
+        <div cdkDropListGroup class="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-1">
           @for (column of columns; track column.status) {
             <section
               cdkDropList
@@ -74,30 +101,51 @@ const STATUS_KEYS: Record<TaskStatus, true> = {
               [cdkDropListData]="tasksByStatus()[column.status]"
               [cdkDropListSortingDisabled]="true"
               (cdkDropListDropped)="onDrop($event)"
-              class="kanban-column flex w-72 shrink-0 flex-col rounded-xl border border-neutral-200 bg-neutral-100/60 dark:border-neutral-800 dark:bg-neutral-900/70"
+              class="kanban-column flex min-w-[14.5rem] flex-1 flex-col rounded-xl border border-neutral-200/80 bg-neutral-100/70 dark:border-neutral-800 dark:bg-neutral-900/60"
             >
               <header
-                class="flex items-center justify-between border-b border-neutral-200 px-3 py-2 dark:border-neutral-800"
+                class="flex items-center justify-between border-b border-neutral-200/80 px-3 py-2.5 dark:border-neutral-800"
               >
-                <h2 class="text-sm font-semibold text-neutral-700 dark:text-neutral-200">{{ column.label }}</h2>
-                <span class="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-300">
+                <h2 class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
+                  <span
+                    class="h-2 w-2 shrink-0 rounded-full"
+                    [class]="columnDotClasses(column.status)"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="truncate">{{ column.label }}</span>
+                </h2>
+                <span class="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-neutral-500 shadow-sm ring-1 ring-neutral-200/70 dark:bg-neutral-800 dark:text-neutral-300 dark:ring-neutral-700">
                   {{ tasksByStatus()[column.status].length }}
                 </span>
               </header>
               <div class="flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto p-2">
-                @for (task of tasksByStatus()[column.status]; track task.id) {
+                @for (task of tasksByStatus()[column.status]; track task.id; let i = $index) {
                   <app-task-card
                     cdkDrag
                     [cdkDragData]="task"
                     [task]="task"
+                    [templateId]="templateId()"
+                    [copied]="copiedTaskId() === task.id"
+                    [isNext]="column.status === 'pendiente' && i === 0"
                     (openTask)="openTaskCard($event)"
+                    (copyPrompt)="copyPrompt.emit($event)"
+                    (approveTask)="approveTask($event)"
+                    (viewFile)="viewFile.emit($event)"
+                    (copyPath)="copyPath.emit($event)"
                   />
                 } @empty {
-                  <p
-                    class="rounded-lg border border-dashed border-neutral-300 px-2 py-4 text-center text-xs text-neutral-400 dark:border-neutral-700 dark:text-neutral-500"
+                  <div
+                    class="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-neutral-300/80 bg-white/50 px-3 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900/30"
                   >
-                    Sin tareas
-                  </p>
+                    <app-icon
+                      [name]="emptyIcon(column.status)"
+                      [size]="20"
+                      class="text-neutral-300 dark:text-neutral-600"
+                    />
+                    <p class="text-xs font-medium text-neutral-400 dark:text-neutral-500">
+                      {{ emptyText(column.status) }}
+                    </p>
+                  </div>
                 }
               </div>
             </section>
@@ -113,8 +161,11 @@ const STATUS_KEYS: Record<TaskStatus, true> = {
             [attr.aria-expanded]="errorPanelOpen()"
             (click)="toggleErrorPanel()"
           >
-            <span>Archivos con error ({{ taskErrors().length }})</span>
-            <span aria-hidden="true">{{ errorPanelOpen() ? '▲' : '▼' }}</span>
+            <span class="flex items-center gap-2">
+              <app-icon name="alert-triangle" [size]="15" />
+              Archivos con error ({{ taskErrors().length }})
+            </span>
+            <app-icon [name]="errorPanelOpen() ? 'chevron-up' : 'chevron-down'" [size]="15" />
           </button>
           @if (errorPanelOpen()) {
             <ul class="max-h-48 overflow-y-auto border-t border-red-100 p-2 dark:border-red-900/50">
@@ -162,10 +213,21 @@ export class KanbanBoardComponent {
   readonly conflict = this.store.conflict;
   readonly selectedProjectId = this.store.selectedProjectId;
 
+  /** Plantilla activa del header, usada por las tarjetas para copiar prompts. */
+  readonly templateId = input<string | null>(null);
+  /** ID de la tarjeta que acaba de copiar su prompt (check temporal). */
+  readonly copiedTaskId = input<string | null>(null);
+
   /** Emite el `id` de la tarea al hacer clic en una tarjeta (edición en T-009). */
   readonly openTask = output<string>();
   /** Emite la `ruta` de un archivo con error para abrir el visor raw (T-009). */
   readonly openRawFile = output<string>();
+  /** Emite el `id` de la tarea al pedir copiar su prompt con la plantilla activa. */
+  readonly copyPrompt = output<string>();
+  /** Emite la tarea al pedir ver su archivo markdown crudo. */
+  readonly viewFile = output<TaskItem>();
+  /** Emite la tarea al pedir copiar su ruta relativa. */
+  readonly copyPath = output<TaskItem>();
 
   readonly errorPanelOpen = signal<boolean>(true);
 
@@ -194,6 +256,10 @@ export class KanbanBoardComponent {
     this.openTask.emit(id);
   }
 
+  approveTask(id: string): void {
+    void this.store.moveTaskStatus(id, 'hecha');
+  }
+
   viewRawFile(error: TaskErrorItem): void {
     this.openRawFile.emit(error.ruta);
   }
@@ -204,6 +270,18 @@ export class KanbanBoardComponent {
 
   toggleErrorPanel(): void {
     this.errorPanelOpen.update((open) => !open);
+  }
+
+  emptyText(status: TaskStatus): string {
+    return EMPTY_TEXT[status];
+  }
+
+  emptyIcon(status: TaskStatus): IconName {
+    return EMPTY_ICON[status];
+  }
+
+  columnDotClasses(status: TaskStatus): string {
+    return COLUMN_DOT_CLASSES[status];
   }
 
   private isStatus(value: string): value is TaskStatus {

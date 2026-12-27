@@ -56,11 +56,46 @@ describe('ProjectListComponent', () => {
 
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Proyecto A');
-    expect(text).toContain('Pendiente: 2');
+    expect(text).toContain('Pendientes: 2');
     expect(text).toContain('En curso: 1');
     expect(text).toContain('En revisión: 0');
-    expect(text).toContain('Hecha: 3');
+    expect(text).toContain('Hechas: 3');
     expect(text).toContain('6');
+  });
+
+  it('muestra la barra de progreso fina y el resumen completadas/porcentaje', () => {
+    projects.set([
+      makeProject({
+        id: 'p1',
+        nombre: 'Proyecto A',
+        taskCounts: { pendiente: 2, enCurso: 1, enRevision: 0, hecha: 3 },
+      }),
+    ]);
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('3/6 completadas · 50%');
+
+    const progressbar = fixture.nativeElement.querySelector(
+      '[role="progressbar"]',
+    ) as HTMLElement | null;
+    expect(progressbar).not.toBeNull();
+    expect(progressbar?.getAttribute('aria-valuenow')).toBe('50');
+
+    const bar = progressbar?.firstElementChild as HTMLElement | null;
+    expect(bar).not.toBeNull();
+    expect(bar?.getAttribute('style')).toContain('width: 50%');
+  });
+
+  it('muestra 0/0 completadas · 0% cuando el proyecto no tiene tareas', () => {
+    projects.set([
+      makeProject({
+        taskCounts: { pendiente: 0, enCurso: 0, enRevision: 0, hecha: 0 },
+      }),
+    ]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('0/0 completadas · 0%');
   });
 
   it('muestra el badge de error con el motivo cuando hay tareas con error', () => {
@@ -107,5 +142,6 @@ describe('ProjectListComponent', () => {
     const active = fixture.nativeElement.querySelector('.bg-blue-50');
     expect(active).not.toBeNull();
     expect(active?.textContent).toContain('B');
+    expect(active?.getAttribute('aria-current')).toBe('true');
   });
 });

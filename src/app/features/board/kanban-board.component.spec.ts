@@ -171,6 +171,57 @@ describe('KanbanBoardComponent', () => {
     sub.unsubscribe();
   });
 
+  it('muestra estados vacíos ilustrados por columna cuando no hay tareas', () => {
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Sin tareas pendientes');
+    expect(text).toContain('Sin tareas en curso');
+    expect(text).toContain('Sin tareas en revisión');
+    expect(text).toContain('Completadas');
+    expect(fixture.nativeElement.querySelectorAll('.kanban-column svg').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('marca solo la primera tarjeta pendiente como SIGUIENTE', () => {
+    tasks.set([
+      makeTask({ id: 'T-001', estado: 'pendiente' }),
+      makeTask({ id: 'T-002', estado: 'pendiente' }),
+    ]);
+    fixture.detectChanges();
+
+    const cards = fixture.nativeElement.querySelectorAll('app-task-card') as NodeListOf<HTMLElement>;
+    expect(cards).toHaveLength(2);
+    expect(cards[0].textContent).toContain('SIGUIENTE');
+    expect(cards[1].textContent).not.toContain('SIGUIENTE');
+    expect(cards[0].textContent).toContain('# T-001 · markdown');
+  });
+
+  it('aprueba una tarjeta en revisión emitiendo el cambio a hecha', () => {
+    tasks.set([makeTask({ id: 'T-001', estado: 'en_revision' })]);
+    fixture.detectChanges();
+
+    const approve = fixture.nativeElement.querySelector(
+      'app-task-card button[aria-label="Aprobar y marcar como hecha"]',
+    ) as HTMLButtonElement | null;
+    expect(approve).not.toBeNull();
+    approve!.click();
+
+    expect(moveTaskStatus).toHaveBeenCalledTimes(1);
+    expect(moveTaskStatus).toHaveBeenCalledWith('T-001', 'hecha');
+  });
+
+  it('muestra el punto pulsante en tarjetas en curso y el tooltip de plantilla activa', () => {
+    tasks.set([makeTask({ id: 'T-001', estado: 'en_curso' })]);
+    fixture.componentRef.setInput('templateId', 'opencode-implementar');
+    fixture.detectChanges();
+
+    const card = fixture.nativeElement.querySelector('app-task-card') as HTMLElement;
+    expect(card.querySelector('.animate-pulse')).not.toBeNull();
+    expect(
+      card.querySelector('button[aria-label="Copiar prompt (opencode-implementar)"]'),
+    ).not.toBeNull();
+  });
+
   it('muestra el banner de conflicto y recarga desde disco', () => {
     conflict.set({
       code: 'CONFLICT',

@@ -11,6 +11,9 @@ import type { AppError, TemplateSummary } from '../models/markboard.models';
 /** Duración del estado transitorio `copied` antes de volver a `false`. */
 const COPIED_RESET_MS = 1500;
 
+/** Plantilla activa por defecto cuando existe en el workspace. */
+export const DEFAULT_TEMPLATE_ID = 'opencode-implementar';
+
 @Injectable({ providedIn: 'root' })
 export class PromptsStore {
   readonly templates = signal<TemplateSummary[]>([]);
@@ -63,14 +66,20 @@ export class PromptsStore {
 
   constructor(private readonly ipc: MarkboardIpcService) {}
 
-  /** Carga las plantillas y selecciona la primera (si existe). */
+  /** Carga las plantillas conservando la selección actual si sigue existiendo.
+   * En la carga inicial prefiere `opencode-implementar`; si no está, la primera. */
   async loadTemplates(): Promise<void> {
     this.loading.set(true);
     this.error.set(null);
     try {
-      const templates = await this.ipc.listTemplates();
+      const listed = await this.ipc.listTemplates();
+      const templates = Array.isArray(listed) ? listed : [];
       this.templates.set(templates);
-      this.selectedTemplateId.set(templates.length > 0 ? templates[0].id : null);
+      const current = this.selectedTemplateId();
+      const kept = current === null ? undefined : templates.find((t) => t.id === current);
+      const preferred = templates.find((t) => t.id === DEFAULT_TEMPLATE_ID);
+      const next = (current === null ? preferred : (kept ?? preferred)) ?? templates[0] ?? null;
+      this.selectedTemplateId.set(next?.id ?? null);
       this.values.set({});
       this.rendered.set(null);
     } catch (err) {
@@ -152,6 +161,40 @@ export class PromptsStore {
       this.scheduleCopiedReset();
     } catch (err) {
       this.error.set(this.ipc.normalizeAppError(err));
+    }
+  }
+
+  /**
+   * Renderiza el prompt de una tarea con la plantilla activa (sin variables
+   * manuales) y lo copia al portapapeles. Devuelve el id de la plantilla usada
+   * o `null` si falló (el error queda en `error`).
+   */
+  async copyTaskPrompt(projectId: string, taskId: string): Promise<string | null> {
+    const templateId = this.selectedTemplateId();
+    if (templateId === null) {
+      this.error.set({
+        code: 'INVALID_INPUT',
+        message: 'no hay plantilla activa',
+        details: { field: 'templateId', reason: 'no hay plantilla activa' },
+      });
+      return null;
+    }
+
+    this.error.set(null);
+    try {
+      const rendered = await this.ipc.renderPrompt({
+        projectId,
+        taskId,
+        templateId,
+        values: {},
+      });
+      await this.ipc.copyToClipboard(rendered);
+      this.copied.set(true);
+      this.scheduleCopiedReset();
+      return templateId;
+    } catch (err) {
+      this.error.set(this.ipc.normalizeAppError(err));
+      return null;
     }
   }
 

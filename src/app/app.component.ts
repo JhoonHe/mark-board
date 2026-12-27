@@ -1,5 +1,7 @@
-//! Shell principal de MarkBoard: header compacto, banner de errores globales,
-//! sidebar con la lista de proyectos y área principal (tablero Kanban en T-008).
+//! Shell principal de MarkBoard: header compacto con breadcrumb del proyecto
+//! activo, estado del watcher, selector de plantilla activa y acciones con
+//! íconos SVG; banner de errores globales; sidebar de proyectos; tablero
+//! Kanban; modal de tareas y toast flotante para acciones rápidas.
 
 import {
   ChangeDetectionStrategy,
@@ -14,12 +16,13 @@ import type { UnlistenFn } from '@tauri-apps/api/event';
 
 import { MarkboardIpcService } from './core/ipc/markboard-ipc.service';
 import type { TaskErrorItem, TaskItem } from './core/models/markboard.models';
+import { PromptsStore } from './core/state/prompts.store';
 import { WorkspaceStore } from './core/state/workspace.store';
 import { KanbanBoardComponent } from './features/board/kanban-board.component';
 import { ProjectListComponent } from './features/projects/project-list.component';
-import { PromptModalComponent } from './features/prompts/prompt-modal.component';
 import { TaskModalComponent } from './features/task-modal/task-modal.component';
 import type { TaskModalMode } from './features/task-modal/task-modal.component';
+import { IconComponent } from './shared/icon.component';
 
 interface ModalState {
   mode: TaskModalMode;
@@ -27,9 +30,17 @@ interface ModalState {
   errorItem: TaskErrorItem | null;
 }
 
+interface ToastState {
+  message: string;
+  kind: 'success' | 'error';
+}
+
 type Theme = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'markboard-theme';
+const COPIED_HIGHLIGHT_MS = 1500;
+const TOAST_SUCCESS_MS = 2600;
+const TOAST_ERROR_MS = 4500;
 
 function readStoredTheme(): Theme {
   try {
@@ -47,64 +58,131 @@ function readStoredTheme(): Theme {
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ProjectListComponent, KanbanBoardComponent, TaskModalComponent, PromptModalComponent],
+  imports: [ProjectListComponent, KanbanBoardComponent, TaskModalComponent, IconComponent],
   template: `
-    <div class="flex h-screen flex-col bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+    <div class="flex h-screen flex-col overflow-hidden bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <header
-        class="flex shrink-0 items-center gap-3 border-b border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-neutral-900"
+        class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/95"
       >
-        <h1 class="text-lg font-bold tracking-tight">MarkBoard</h1>
-
-        <div class="min-w-0 flex-1">
-          @if (rootDir(); as dir) {
-            <p class="truncate text-sm text-neutral-500 dark:text-neutral-400" [title]="dir">{{ dir }}</p>
-          } @else {
-            <p class="text-sm text-neutral-400 dark:text-neutral-500">Sin carpeta raíz seleccionada</p>
-          }
+        <div class="flex min-w-0 flex-1 items-center gap-2.5">
+          <span
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm"
+            aria-hidden="true"
+          >
+            <app-icon name="layout-dashboard" [size]="17" />
+          </span>
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <div class="flex min-w-0 items-center gap-1.5 text-sm font-semibold tracking-tight">
+              <span class="shrink-0">MarkBoard</span>
+              <span class="shrink-0 text-neutral-300 dark:text-neutral-600" aria-hidden="true">/</span>
+              <span
+                class="truncate text-neutral-600 dark:text-neutral-300"
+                [title]="activeProjectTitle()"
+              >
+                {{ activeProjectName() }}
+              </span>
+            </div>
+            @if (rootDir() !== null) {
+              @if (watcherError() !== null) {
+                <span
+                  class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-amber-600 dark:text-amber-400"
+                  title="El watcher reportó un error"
+                >
+                  <span class="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true"></span>
+                  Watcher con error
+                </span>
+              } @else {
+                <span
+                  class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-emerald-600 dark:text-emerald-400"
+                  title="Escuchando cambios en tasks/"
+                >
+                  <span
+                    class="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"
+                    aria-hidden="true"
+                  ></span>
+                  En directo
+                </span>
+              }
+            } @else {
+              <span
+                class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-neutral-400 dark:text-neutral-500"
+              >
+                <span class="h-1.5 w-1.5 rounded-full bg-neutral-300 dark:bg-neutral-600" aria-hidden="true"></span>
+                Sin carpeta
+              </span>
+            }
+          </div>
         </div>
 
-        <button
-          type="button"
-          class="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-          [disabled]="loading()"
-          (click)="chooseRootDir()"
-        >
-          Elegir carpeta
-        </button>
-        <button
-          type="button"
-          class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
-          [disabled]="loading()"
-          (click)="rescan()"
-        >
-          Reescanear
-        </button>
-        <button
-          type="button"
-          class="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-          [disabled]="selectedProjectId() === null"
-          (click)="newTask()"
-        >
-          Nueva tarea
-        </button>
-        <button
-          type="button"
-          class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
-          [disabled]="!canOpenPrompt()"
-          (click)="openPrompt()"
-        >
-          Generar prompt
-        </button>
-        <button
-          type="button"
-          class="rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
-          [attr.aria-label]="theme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
-          [title]="theme() === 'dark' ? 'Tema oscuro activo: cambiar a claro' : 'Tema claro activo: cambiar a oscuro'"
-          (click)="toggleTheme()"
-        >
-          <span aria-hidden="true">{{ theme() === 'dark' ? '☀' : '☾' }}</span>
-          <span class="ml-1">{{ theme() === 'dark' ? 'Claro' : 'Oscuro' }}</span>
-        </button>
+        <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+          <label
+            class="flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2 text-[11px] text-neutral-500 dark:border-neutral-700 dark:bg-neutral-800/70 dark:text-neutral-400"
+            [title]="activeTemplateTitle()"
+          >
+            <span class="shrink-0 whitespace-nowrap">Plantilla activa:</span>
+            <select
+              name="activeTemplateId"
+              class="h-full min-w-0 max-w-[10.5rem] cursor-pointer truncate bg-transparent text-[11px] font-semibold text-neutral-800 outline-none disabled:cursor-default dark:text-neutral-100"
+              [value]="activeTemplateId() ?? ''"
+              [disabled]="templates().length === 0"
+              (change)="onActiveTemplateChange($event)"
+            >
+              @if (templates().length === 0) {
+                <option value="">Sin plantillas</option>
+              }
+              @for (template of templates(); track template.id) {
+                <option [value]="template.id" [selected]="template.id === activeTemplateId()">
+                  {{ template.id }}
+                </option>
+              }
+            </select>
+          </label>
+
+          <button
+            type="button"
+            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
+            title="Elegir carpeta"
+            aria-label="Elegir carpeta"
+            [disabled]="loading()"
+            (click)="chooseRootDir()"
+          >
+            <app-icon name="folder-open" [size]="14" />
+            <span class="hidden sm:inline">Elegir carpeta</span>
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
+            title="Reescanear"
+            aria-label="Reescanear"
+            [disabled]="loading()"
+            (click)="rescan()"
+          >
+            <app-icon name="refresh-cw" [size]="14" />
+            <span class="hidden sm:inline">Reescanear</span>
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-50"
+            title="Nueva tarea"
+            [disabled]="selectedProjectId() === null"
+            (click)="newTask()"
+          >
+            <app-icon name="plus" [size]="14" />
+            <span>Nueva tarea</span>
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:hover:text-neutral-100"
+            [attr.aria-label]="theme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+            [attr.title]="theme() === 'dark' ? 'Tema oscuro activo: cambiar a claro' : 'Tema claro activo: cambiar a oscuro'"
+            (click)="toggleTheme()"
+          >
+            <app-icon [name]="theme() === 'dark' ? 'sun' : 'moon'" [size]="15" />
+          </button>
+        </div>
       </header>
 
       @if (error(); as err) {
@@ -112,7 +190,10 @@ function readStoredTheme(): Theme {
           class="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
           role="alert"
         >
-          <span class="min-w-0 truncate">{{ err.message }}</span>
+          <span class="flex min-w-0 items-center gap-2">
+            <app-icon name="alert-triangle" [size]="15" />
+            <span class="min-w-0 truncate">{{ err.message }}</span>
+          </span>
           <button type="button" class="shrink-0 font-medium underline" (click)="clearError()">
             Cerrar
           </button>
@@ -124,7 +205,10 @@ function readStoredTheme(): Theme {
           class="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
           role="alert"
         >
-          <span class="min-w-0 truncate">{{ watcherMessage }}</span>
+          <span class="flex min-w-0 items-center gap-2">
+            <app-icon name="alert-triangle" [size]="15" />
+            <span class="min-w-0 truncate">{{ watcherMessage }}</span>
+          </span>
           <button
             type="button"
             class="shrink-0 font-medium underline"
@@ -136,18 +220,31 @@ function readStoredTheme(): Theme {
       }
 
       <div class="flex min-h-0 flex-1">
-        <aside class="flex w-72 shrink-0 flex-col border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
+        <aside class="flex w-64 shrink-0 flex-col border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
           <div
-            class="shrink-0 border-b border-neutral-200 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:text-neutral-400"
+            class="flex shrink-0 items-center justify-between border-b border-neutral-200 px-3 py-2.5 dark:border-neutral-800"
           >
-            Proyectos
+            <span
+              class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+            >
+              <app-icon name="folder-open" [size]="13" />
+              Proyectos
+            </span>
+            <span class="rounded-full bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+              {{ projectCount() }}
+            </span>
           </div>
           <app-project-list class="block min-h-0 flex-1" />
         </aside>
 
-        <main class="min-w-0 flex-1 overflow-auto p-6">
+        <main class="min-w-0 flex-1 overflow-hidden p-4">
           @if (rootDir() === null) {
             <div class="flex h-full flex-col items-center justify-center gap-3 text-center">
+              <span
+                class="flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400 dark:bg-neutral-900 dark:text-neutral-500"
+              >
+                <app-icon name="folder-open" [size]="24" />
+              </span>
               <p class="text-lg font-semibold">Elige una carpeta raíz</p>
               <p class="max-w-md text-sm text-neutral-500 dark:text-neutral-400">
                 Cada subcarpeta que contenga un archivo
@@ -156,15 +253,21 @@ function readStoredTheme(): Theme {
               </p>
               <button
                 type="button"
-                class="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                class="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                 [disabled]="loading()"
                 (click)="chooseRootDir()"
               >
+                <app-icon name="folder-open" [size]="14" />
                 Elegir carpeta
               </button>
             </div>
           } @else if (projectCount() === 0) {
             <div class="flex h-full flex-col items-center justify-center gap-3 text-center">
+              <span
+                class="flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400 dark:bg-neutral-900 dark:text-neutral-500"
+              >
+                <app-icon name="folder-open" [size]="24" />
+              </span>
               <p class="text-lg font-semibold">No se detectaron proyectos</p>
               <p class="max-w-md text-sm text-neutral-500 dark:text-neutral-400">
                 Cada subcarpeta de la carpeta raíz que contenga un archivo
@@ -176,8 +279,13 @@ function readStoredTheme(): Theme {
           } @else {
             <app-kanban-board
               class="block h-full"
+              [templateId]="activeTemplateId()"
+              [copiedTaskId]="copiedTaskId()"
               (openTask)="openTask($event)"
               (openRawFile)="openRawFile($event)"
+              (copyPrompt)="copyTaskPrompt($event)"
+              (viewFile)="openTaskFile($event)"
+              (copyPath)="copyTaskPath($event)"
             />
           }
         </main>
@@ -192,11 +300,20 @@ function readStoredTheme(): Theme {
         />
       }
 
-      @if (promptModalOpen()) {
-        <app-prompt-modal
-          [initialTaskId]="lastOpenedTaskId()"
-          (close)="closePromptModal()"
-        />
+      @if (toast(); as t) {
+        <div
+          class="pointer-events-none fixed bottom-5 left-1/2 z-[70] flex max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur"
+          [class]="
+            t.kind === 'success'
+              ? 'border-emerald-200 bg-white/95 text-emerald-700 dark:border-emerald-800/70 dark:bg-neutral-900/95 dark:text-emerald-300'
+              : 'border-red-200 bg-white/95 text-red-700 dark:border-red-800/70 dark:bg-neutral-900/95 dark:text-red-300'
+          "
+          [attr.role]="t.kind === 'success' ? 'status' : 'alert'"
+          aria-live="polite"
+        >
+          <app-icon [name]="t.kind === 'success' ? 'circle-check' : 'alert-triangle'" [size]="15" />
+          <span class="truncate">{{ t.message }}</span>
+        </div>
       }
     </div>
   `,
@@ -204,6 +321,7 @@ function readStoredTheme(): Theme {
 export class AppComponent implements OnInit, OnDestroy {
   private readonly store = inject(WorkspaceStore);
   private readonly ipc = inject(MarkboardIpcService);
+  private readonly promptsStore = inject(PromptsStore);
 
   readonly error = this.store.error;
   readonly watcherError = this.store.watcherError;
@@ -211,21 +329,45 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly rootDir = computed(() => this.store.config()?.rootDir ?? null);
   readonly projectCount = computed(() => this.store.projects().length);
   readonly selectedProjectId = this.store.selectedProjectId;
-  readonly canOpenPrompt = computed(
-    () => this.selectedProjectId() !== null && this.store.tasks().length > 0,
-  );
+
+  /** Nombre del proyecto activo para el breadcrumb del header. */
+  readonly activeProjectName = computed<string>(() => {
+    const project = this.store.selectedProject();
+    if (project !== null) {
+      return project.nombre;
+    }
+    return this.rootDir() === null ? 'Sin carpeta' : 'Sin proyecto';
+  });
+
+  readonly activeProjectTitle = computed<string>(() => {
+    const project = this.store.selectedProject();
+    if (project !== null) {
+      return `${project.nombre} (${project.dirName})`;
+    }
+    return this.rootDir() ?? 'Sin carpeta raíz seleccionada';
+  });
+
+  readonly templates = this.promptsStore.templates;
+  readonly activeTemplateId = this.promptsStore.selectedTemplateId;
+
+  readonly activeTemplateTitle = computed<string>(() => {
+    const id = this.promptsStore.selectedTemplateId();
+    return id === null ? 'Sin plantilla activa' : `Plantilla activa: ${id}`;
+  });
 
   /** Estado del modal (crear/editar/visor raw); `null` significa cerrado. */
   readonly modal = signal<ModalState | null>(null);
-  /** Estado de apertura del modal de prompts. */
-  readonly promptModalOpen = signal<boolean>(false);
-  /** Última tarea abierta/actualmente seleccionada en el tablero. */
-  readonly lastOpenedTaskId = signal<string | null>(null);
+  /** Toast flotante inferior para feedback rápido (copiar prompt/ruta). */
+  readonly toast = signal<ToastState | null>(null);
+  /** ID de la tarjeta que muestra el check temporal de prompt copiado. */
+  readonly copiedTaskId = signal<string | null>(null);
 
   /** Tema activo de la interfaz (arranca en oscuro salvo preferencia guardada). */
   readonly theme = signal<Theme>(readStoredTheme());
 
   private readonly unlisteners: UnlistenFn[] = [];
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private copiedTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
 
   constructor() {
@@ -234,6 +376,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     void this.store.init();
+    void this.promptsStore.loadTemplates();
     this.registerListener(() =>
       this.ipc.onWorkspaceChanged((payload) => {
         void this.store.applyWorkspaceChanged(payload);
@@ -248,6 +391,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.clearToastTimer();
+    this.clearCopiedTimer();
     for (const unlisten of this.unlisteners.splice(0)) {
       this.callUnlisten(unlisten);
     }
@@ -257,11 +402,12 @@ export class AppComponent implements OnInit, OnDestroy {
     const path = await this.ipc.pickRootDirectory();
     if (path !== null) {
       await this.store.selectRootDir(path);
+      await this.promptsStore.loadTemplates();
     }
   }
 
   rescan(): void {
-    void this.store.rescan();
+    void this.store.rescan().then(() => this.promptsStore.loadTemplates());
   }
 
   newTask(): void {
@@ -271,7 +417,6 @@ export class AppComponent implements OnInit, OnDestroy {
   openTask(taskId: string): void {
     const task = this.store.tasks().find((t) => t.id === taskId);
     if (task !== undefined) {
-      this.lastOpenedTaskId.set(taskId);
       this.modal.set({ mode: 'edit', task, errorItem: null });
     }
   }
@@ -283,18 +428,54 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
+  openTaskFile(task: TaskItem): void {
+    this.modal.set({ mode: 'raw', task, errorItem: null });
+  }
+
   closeModal(): void {
     this.modal.set(null);
   }
 
-  openPrompt(): void {
-    if (this.canOpenPrompt()) {
-      this.promptModalOpen.set(true);
+  onActiveTemplateChange(event: Event): void {
+    const id = (event.target as HTMLSelectElement).value;
+    if (id !== '') {
+      this.promptsStore.selectTemplate(id);
     }
   }
 
-  closePromptModal(): void {
-    this.promptModalOpen.set(false);
+  async copyTaskPrompt(taskId: string): Promise<void> {
+    const projectId = this.store.selectedProjectId();
+    if (projectId === null) {
+      this.showToast('Selecciona un proyecto para copiar el prompt.', 'error');
+      return;
+    }
+    const templateId = await this.promptsStore.copyTaskPrompt(projectId, taskId);
+    if (templateId === null) {
+      const reason = this.promptsStore.error()?.message ?? 'error desconocido';
+      this.showToast(`No se pudo copiar el prompt de ${taskId}: ${reason}`, 'error');
+      return;
+    }
+
+    this.copiedTaskId.set(taskId);
+    this.clearCopiedTimer();
+    this.copiedTimer = setTimeout(() => {
+      this.copiedTimer = null;
+      if (this.copiedTaskId() === taskId) {
+        this.copiedTaskId.set(null);
+      }
+    }, COPIED_HIGHLIGHT_MS);
+
+    this.showToast(`Prompt copiado para ${taskId} (${templateId})`, 'success');
+  }
+
+  async copyTaskPath(task: TaskItem): Promise<void> {
+    try {
+      await this.ipc.copyToClipboard(task.ruta);
+      this.showToast(`Ruta copiada: ${task.ruta}`, 'success');
+    } catch (err) {
+      const appError = this.ipc.normalizeAppError(err);
+      this.showToast(`No se pudo copiar la ruta: ${appError.message}`, 'error');
+    }
   }
 
   clearError(): void {
@@ -313,6 +494,30 @@ export class AppComponent implements OnInit, OnDestroy {
       localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
       // Si localStorage no está disponible, el tema sigue activo en memoria.
+    }
+  }
+
+  private showToast(message: string, kind: ToastState['kind']): void {
+    this.clearToastTimer();
+    this.toast.set({ message, kind });
+    const duration = kind === 'success' ? TOAST_SUCCESS_MS : TOAST_ERROR_MS;
+    this.toastTimer = setTimeout(() => {
+      this.toastTimer = null;
+      this.toast.set(null);
+    }, duration);
+  }
+
+  private clearToastTimer(): void {
+    if (this.toastTimer !== null) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+  }
+
+  private clearCopiedTimer(): void {
+    if (this.copiedTimer !== null) {
+      clearTimeout(this.copiedTimer);
+      this.copiedTimer = null;
     }
   }
 

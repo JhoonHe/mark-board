@@ -22,6 +22,7 @@ import type {
   UpdateTaskInput,
 } from '../../core/models/markboard.models';
 import { WorkspaceStore } from '../../core/state/workspace.store';
+import { IconComponent } from '../../shared/icon.component';
 
 export type TaskModalMode = 'create' | 'edit' | 'raw';
 
@@ -50,6 +51,7 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
   selector: 'app-task-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent],
   template: `
     <div
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 dark:bg-black/60"
@@ -63,23 +65,36 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
         (click)="onDialogClick($event)"
       >
         <header class="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3 dark:border-neutral-800">
-          <h2 class="text-base font-semibold text-neutral-900 dark:text-neutral-100">{{ title() }}</h2>
+          <h2 class="flex items-center gap-2 text-base font-semibold text-neutral-900 dark:text-neutral-100">
+            <app-icon
+              [name]="mode() === 'raw' ? 'file-text' : mode() === 'create' ? 'plus' : 'pencil'"
+              [size]="16"
+              class="text-neutral-400 dark:text-neutral-500"
+            />
+            {{ title() }}
+          </h2>
           <button
             type="button"
-            class="rounded-md px-2 py-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+            class="rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
             aria-label="Cerrar"
             (click)="close.emit()"
           >
-            ✕
+            <app-icon name="x" [size]="16" />
           </button>
         </header>
 
         <div class="min-h-0 flex-1 overflow-y-auto p-5">
           @if (mode() === 'raw') {
             <div class="flex flex-col gap-3">
-              <div class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
-                {{ errorMessage() }}
-              </div>
+              @if (errorMessage(); as msg) {
+                <div class="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
+                  <app-icon name="alert-triangle" [size]="15" class="mt-0.5" />
+                  <span>{{ msg }}</span>
+                </div>
+              }
+              <p class="font-mono text-xs text-neutral-500 dark:text-neutral-400">
+                {{ rawRuta() }}
+              </p>
               <pre
                 class="max-h-[55vh] overflow-auto whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-800 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200"
               >{{ rawContent() }}</pre>
@@ -87,11 +102,14 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
           } @else {
             <form class="flex flex-col gap-4" (submit)="save()">
               @if (mode() === 'edit') {
-                <div class="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-600 dark:border-neutral-700 dark:bg-neutral-800/60 dark:text-neutral-300">
+                <div class="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-600 dark:border-neutral-700 dark:bg-neutral-800/60 dark:text-neutral-300">
                   <p>ID: <span class="font-mono">{{ task()?.id }}</span></p>
                   <p>Ruta: <span class="font-mono">{{ task()?.ruta }}</span></p>
-                  <p>EOL: <span class="font-mono">{{ task()?.eol }}</span> · BOM:
-                    {{ task()?.hasBom ? 'sí' : 'no' }}</p>
+                  <p>
+                    Creada: <span class="font-mono">{{ task()?.creada ?? '—' }}</span>
+                    · EOL: <span class="font-mono">{{ task()?.eol }}</span>
+                    · BOM: {{ task()?.hasBom ? 'sí' : 'no' }}
+                  </p>
                 </div>
               }
 
@@ -225,8 +243,16 @@ export class TaskModalComponent implements OnInit {
       case 'edit':
         return 'Editar tarea';
       case 'raw':
-        return 'Archivo con error';
+        return this.errorItem() !== null ? 'Archivo con error' : 'Archivo';
     }
+  });
+
+  readonly rawRuta = computed<string>(() => {
+    const item = this.errorItem();
+    if (item !== null) {
+      return item.ruta;
+    }
+    return this.task()?.ruta ?? '';
   });
 
   readonly saveLabel = computed<string>(() =>
@@ -382,11 +408,11 @@ export class TaskModalComponent implements OnInit {
   }
 
   private async loadRaw(): Promise<void> {
-    const item = this.errorItem();
-    if (item === null) {
+    const ruta = this.rawRuta();
+    if (ruta === '') {
       return;
     }
-    const content = await this.store.readTaskRaw(item.ruta);
+    const content = await this.store.readTaskRaw(ruta);
     this.rawContent.set(content ?? '');
   }
 }
