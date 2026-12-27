@@ -35,7 +35,7 @@ const STATUSES: StatusBadge[] = [
       @for (project of projects(); track project.id) {
         <button
           type="button"
-          class="mb-1.5 flex w-full flex-col gap-1.5 rounded-lg border px-3 py-2.5 text-left text-neutral-900 transition-colors dark:text-neutral-100"
+          class="mb-1.5 flex w-full flex-col gap-1.5 rounded-lg border px-3 py-2.5 text-left text-neutral-900 transition-colors dark:text-night-text"
           [class]="itemClasses(project)"
           [attr.aria-current]="isActive(project) ? 'true' : null"
           (click)="selectProject(project.id)"
@@ -48,7 +48,7 @@ const STATUSES: StatusBadge[] = [
                 [class]="
                   isActive(project)
                     ? 'text-blue-600 dark:text-blue-400'
-                    : 'text-neutral-400 dark:text-neutral-500'
+                    : 'text-neutral-400 dark:text-night-muted'
                 "
               />
               <span class="truncate text-sm font-medium" [title]="project.nombre">
@@ -63,13 +63,13 @@ const STATUSES: StatusBadge[] = [
                   aria-hidden="true"
                 ></span>
               }
-              <span class="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+              <span class="rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-600 dark:bg-night-card dark:text-night-text">
                 {{ totalCount(project) }}
               </span>
             </span>
           </div>
 
-          <div class="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] leading-4 text-neutral-500 dark:text-neutral-400">
+          <div class="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs leading-4 text-neutral-500 dark:text-night-muted">
             @for (status of statuses; track status.key) {
               <span class="truncate">{{ status.label }}: {{ project.taskCounts[status.field] }}</span>
             }
@@ -77,7 +77,7 @@ const STATUSES: StatusBadge[] = [
 
           <div class="flex flex-col gap-1">
             <div
-              class="h-[3px] w-full overflow-hidden rounded-full bg-neutral-200/80 dark:bg-neutral-700/70"
+              class="h-[3px] w-full overflow-hidden rounded-full bg-neutral-200/80 dark:bg-night-card-border"
               role="progressbar"
               [attr.aria-label]="'Progreso de ' + project.nombre"
               [attr.aria-valuemin]="0"
@@ -89,7 +89,7 @@ const STATUSES: StatusBadge[] = [
                 [style.width.%]="progressPercent(project)"
               ></div>
             </div>
-            <span class="text-[10px] font-medium tabular-nums text-neutral-400 dark:text-neutral-500">
+            <span class="text-xs font-medium tabular-nums text-neutral-400 dark:text-night-muted">
               {{ completedCount(project) }}/{{ totalCount(project) }} completadas · {{ progressPercent(project) }}%
             </span>
           </div>
@@ -105,7 +105,7 @@ const STATUSES: StatusBadge[] = [
           }
         </button>
       } @empty {
-        <p class="px-2 py-3 text-sm text-neutral-500 dark:text-neutral-400">Sin proyectos.</p>
+        <p class="px-2 py-3 text-sm text-neutral-500 dark:text-night-muted">Sin proyectos.</p>
       }
     </nav>
   `,
@@ -123,8 +123,8 @@ export class ProjectListComponent {
 
   itemClasses(project: ProjectSummary): string {
     return this.isActive(project)
-      ? 'border-blue-500 bg-blue-50 shadow-sm dark:border-blue-400 dark:bg-blue-950/50'
-      : 'border-neutral-200/80 hover:border-neutral-300 hover:bg-neutral-50 dark:border-neutral-800 dark:hover:border-neutral-700 dark:hover:bg-neutral-800/60';
+      ? 'border-blue-500 bg-blue-50 shadow-sm dark:border-blue-400/70 dark:bg-blue-950/40'
+      : 'border-neutral-200/80 hover:border-neutral-300 hover:bg-neutral-50 dark:border-night-border dark:hover:border-night-card-border dark:hover:bg-night-card/70';
   }
 
   totalCount(project: ProjectSummary): number {

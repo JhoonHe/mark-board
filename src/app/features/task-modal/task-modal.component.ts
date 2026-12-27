@@ -58,24 +58,24 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
       (click)="close.emit()"
     >
       <div
-        class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-neutral-900 dark:ring-1 dark:ring-neutral-800"
+        class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-night-panel dark:ring-1 dark:ring-night-border"
         role="dialog"
         aria-modal="true"
         [attr.aria-label]="title()"
         (click)="onDialogClick($event)"
       >
-        <header class="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3 dark:border-neutral-800">
-          <h2 class="flex items-center gap-2 text-base font-semibold text-neutral-900 dark:text-neutral-100">
+        <header class="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3 dark:border-night-border">
+          <h2 class="flex items-center gap-2 text-base font-semibold text-neutral-900 dark:text-night-text">
             <app-icon
               [name]="mode() === 'raw' ? 'file-text' : mode() === 'create' ? 'plus' : 'pencil'"
               [size]="16"
-              class="text-neutral-400 dark:text-neutral-500"
+              class="text-neutral-400 dark:text-night-muted"
             />
             {{ title() }}
           </h2>
           <button
             type="button"
-            class="rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+            class="rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-night-muted dark:hover:bg-night-card-hover dark:hover:text-night-text"
             aria-label="Cerrar"
             (click)="close.emit()"
           >
@@ -92,17 +92,17 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
                   <span>{{ msg }}</span>
                 </div>
               }
-              <p class="font-mono text-xs text-neutral-500 dark:text-neutral-400">
+              <p class="font-mono text-xs text-neutral-500 dark:text-night-muted">
                 {{ rawRuta() }}
               </p>
               <pre
-                class="max-h-[55vh] overflow-auto whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-800 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200"
+                class="max-h-[55vh] overflow-auto whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-800 dark:border-night-card-border dark:bg-night-base dark:text-night-text"
               >{{ rawContent() }}</pre>
             </div>
           } @else {
             <form class="flex flex-col gap-4" (submit)="save()">
               @if (mode() === 'edit') {
-                <div class="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-600 dark:border-neutral-700 dark:bg-neutral-800/60 dark:text-neutral-300">
+                <div class="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs leading-5 text-neutral-600 dark:border-night-card-border dark:bg-night-card/60 dark:text-night-muted">
                   <p>ID: <span class="font-mono">{{ task()?.id }}</span></p>
                   <p>Ruta: <span class="font-mono">{{ task()?.ruta }}</span></p>
                   <p>
@@ -133,21 +133,21 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
               }
 
               <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Título</span>
+                <span class="text-sm font-medium text-neutral-700 dark:text-night-text">Título</span>
                 <input
                   type="text"
                   name="titulo"
-                  class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
+                  class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-night-card-border dark:bg-night-card dark:text-night-text"
                   [value]="titulo()"
                   (input)="onTitulo($event)"
                 />
               </label>
 
               <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Estado</span>
+                <span class="text-sm font-medium text-neutral-700 dark:text-night-text">Estado</span>
                 <select
                   name="estado"
-                  class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
+                  class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-night-card-border dark:bg-night-card dark:text-night-text"
                   [value]="estado()"
                   (change)="onEstado($event)"
                 >
@@ -158,10 +158,10 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
               </label>
 
               <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Prioridad</span>
+                <span class="text-sm font-medium text-neutral-700 dark:text-night-text">Prioridad</span>
                 <select
                   name="prioridad"
-                  class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
+                  class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-night-card-border dark:bg-night-card dark:text-night-text"
                   [value]="prioridad()"
                   (change)="onPrioridad($event)"
                 >
@@ -172,11 +172,11 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
               </label>
 
               <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium text-neutral-700 dark:text-neutral-200">Cuerpo</span>
+                <span class="text-sm font-medium text-neutral-700 dark:text-night-text">Cuerpo</span>
                 <textarea
                   name="body"
                   rows="10"
-                  class="resize-y rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+                  class="resize-y rounded-md border border-neutral-300 bg-white px-3 py-2 font-mono text-sm text-neutral-900 dark:border-night-card-border dark:bg-night-card dark:text-night-text dark:placeholder:text-night-muted"
                   [placeholder]="bodyPlaceholder()"
                   [value]="body()"
                   (input)="onBody($event)"
@@ -187,10 +187,10 @@ const BODY_PLACEHOLDER = '## Objetivo\n\n## Archivos que puede tocar\n\n## Verif
         </div>
 
         @if (mode() !== 'raw') {
-          <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-neutral-200 px-5 py-3 dark:border-neutral-800">
+          <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-neutral-200 px-5 py-3 dark:border-night-border">
             <button
               type="button"
-              class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
+              class="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:border-night-card-border dark:bg-night-card dark:text-night-text dark:hover:bg-night-card-hover"
               (click)="close.emit()"
             >
               Cancelar

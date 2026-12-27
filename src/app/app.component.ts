@@ -60,9 +60,9 @@ function readStoredTheme(): Theme {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ProjectListComponent, KanbanBoardComponent, TaskModalComponent, IconComponent],
   template: `
-    <div class="flex h-screen flex-col overflow-hidden bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+    <div class="flex h-screen flex-col overflow-hidden bg-neutral-50 text-neutral-900 dark:bg-night-base dark:text-night-text">
       <header
-        class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/95"
+        class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-night-border dark:bg-night-panel/95"
       >
         <div class="flex min-w-0 flex-1 items-center gap-2.5">
           <span
@@ -74,9 +74,9 @@ function readStoredTheme(): Theme {
           <div class="flex min-w-0 flex-col gap-0.5">
             <div class="flex min-w-0 items-center gap-1.5 text-sm font-semibold tracking-tight">
               <span class="shrink-0">MarkBoard</span>
-              <span class="shrink-0 text-neutral-300 dark:text-neutral-600" aria-hidden="true">/</span>
+              <span class="shrink-0 text-neutral-300 dark:text-night-muted/60" aria-hidden="true">/</span>
               <span
-                class="truncate text-neutral-600 dark:text-neutral-300"
+                class="truncate text-neutral-600 dark:text-night-muted"
                 [title]="activeProjectTitle()"
               >
                 {{ activeProjectName() }}
@@ -105,9 +105,9 @@ function readStoredTheme(): Theme {
               }
             } @else {
               <span
-                class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-neutral-400 dark:text-neutral-500"
+                class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-neutral-400 dark:text-night-muted"
               >
-                <span class="h-1.5 w-1.5 rounded-full bg-neutral-300 dark:bg-neutral-600" aria-hidden="true"></span>
+                <span class="h-1.5 w-1.5 rounded-full bg-neutral-300 dark:bg-night-muted/60" aria-hidden="true"></span>
                 Sin carpeta
               </span>
             }
@@ -116,13 +116,13 @@ function readStoredTheme(): Theme {
 
         <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           <label
-            class="flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2 text-[11px] text-neutral-500 dark:border-neutral-700 dark:bg-neutral-800/70 dark:text-neutral-400"
+            class="flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2 text-xs text-neutral-500 dark:border-night-card-border dark:bg-night-card dark:text-night-muted"
             [title]="activeTemplateTitle()"
           >
             <span class="shrink-0 whitespace-nowrap">Plantilla activa:</span>
             <select
               name="activeTemplateId"
-              class="h-full min-w-0 max-w-[10.5rem] cursor-pointer truncate bg-transparent text-[11px] font-semibold text-neutral-800 outline-none disabled:cursor-default dark:text-neutral-100"
+              class="h-full min-w-0 max-w-[10.5rem] cursor-pointer truncate bg-transparent text-xs font-semibold text-neutral-800 outline-none disabled:cursor-default dark:text-night-text"
               [value]="activeTemplateId() ?? ''"
               [disabled]="templates().length === 0"
               (change)="onActiveTemplateChange($event)"
@@ -140,47 +140,47 @@ function readStoredTheme(): Theme {
 
           <button
             type="button"
-            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
+            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 text-[13px] font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:opacity-50 dark:border-night-card-border dark:bg-night-card dark:text-night-text dark:hover:bg-night-card-hover"
             title="Elegir carpeta"
             aria-label="Elegir carpeta"
             [disabled]="loading()"
             (click)="chooseRootDir()"
           >
-            <app-icon name="folder-open" [size]="14" />
+            <app-icon name="folder-open" [size]="15" />
             <span class="hidden sm:inline">Elegir carpeta</span>
           </button>
 
           <button
             type="button"
-            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
+            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 text-[13px] font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:opacity-50 dark:border-night-card-border dark:bg-night-card dark:text-night-text dark:hover:bg-night-card-hover"
             title="Reescanear"
             aria-label="Reescanear"
             [disabled]="loading()"
             (click)="rescan()"
           >
-            <app-icon name="refresh-cw" [size]="14" />
+            <app-icon name="refresh-cw" [size]="15" />
             <span class="hidden sm:inline">Reescanear</span>
           </button>
 
           <button
             type="button"
-            class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-50"
+            class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-50"
             title="Nueva tarea"
             [disabled]="selectedProjectId() === null"
             (click)="newTask()"
           >
-            <app-icon name="plus" [size]="14" />
+            <app-icon name="plus" [size]="15" />
             <span>Nueva tarea</span>
           </button>
 
           <button
             type="button"
-            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:hover:text-neutral-100"
+            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:border-night-card-border dark:bg-night-card dark:text-night-muted dark:hover:bg-night-card-hover dark:hover:text-night-text"
             [attr.aria-label]="theme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
             [attr.title]="theme() === 'dark' ? 'Tema oscuro activo: cambiar a claro' : 'Tema claro activo: cambiar a oscuro'"
             (click)="toggleTheme()"
           >
-            <app-icon [name]="theme() === 'dark' ? 'sun' : 'moon'" [size]="15" />
+            <app-icon [name]="theme() === 'dark' ? 'sun' : 'moon'" [size]="16" />
           </button>
         </div>
       </header>
@@ -220,17 +220,17 @@ function readStoredTheme(): Theme {
       }
 
       <div class="flex min-h-0 flex-1">
-        <aside class="flex w-64 shrink-0 flex-col border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
+        <aside class="flex w-64 shrink-0 flex-col border-r border-neutral-200 bg-white dark:border-night-border dark:bg-night-panel">
           <div
-            class="flex shrink-0 items-center justify-between border-b border-neutral-200 px-3 py-2.5 dark:border-neutral-800"
+            class="flex shrink-0 items-center justify-between border-b border-neutral-200 px-3 py-2.5 dark:border-night-border"
           >
             <span
-              class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+              class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-night-muted"
             >
-              <app-icon name="folder-open" [size]="13" />
+              <app-icon name="folder-open" [size]="14" />
               Proyectos
             </span>
-            <span class="rounded-full bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+            <span class="rounded-full bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-500 dark:bg-night-card dark:text-night-text">
               {{ projectCount() }}
             </span>
           </div>
@@ -241,14 +241,14 @@ function readStoredTheme(): Theme {
           @if (rootDir() === null) {
             <div class="flex h-full flex-col items-center justify-center gap-3 text-center">
               <span
-                class="flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400 dark:bg-neutral-900 dark:text-neutral-500"
+                class="flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400 dark:bg-night-panel dark:text-night-muted"
               >
                 <app-icon name="folder-open" [size]="24" />
               </span>
               <p class="text-lg font-semibold">Elige una carpeta raíz</p>
-              <p class="max-w-md text-sm text-neutral-500 dark:text-neutral-400">
+              <p class="max-w-md text-sm text-neutral-500 dark:text-night-muted">
                 Cada subcarpeta que contenga un archivo
-                <code class="rounded bg-neutral-100 px-1 dark:bg-neutral-800 dark:text-neutral-200">project.md</code> se tratará como un
+                <code class="rounded bg-neutral-100 px-1 dark:bg-night-card dark:text-night-text">project.md</code> se tratará como un
                 proyecto.
               </p>
               <button
@@ -264,16 +264,16 @@ function readStoredTheme(): Theme {
           } @else if (projectCount() === 0) {
             <div class="flex h-full flex-col items-center justify-center gap-3 text-center">
               <span
-                class="flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400 dark:bg-neutral-900 dark:text-neutral-500"
+                class="flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400 dark:bg-night-panel dark:text-night-muted"
               >
                 <app-icon name="folder-open" [size]="24" />
               </span>
               <p class="text-lg font-semibold">No se detectaron proyectos</p>
-              <p class="max-w-md text-sm text-neutral-500 dark:text-neutral-400">
+              <p class="max-w-md text-sm text-neutral-500 dark:text-night-muted">
                 Cada subcarpeta de la carpeta raíz que contenga un archivo
-                <code class="rounded bg-neutral-100 px-1 dark:bg-neutral-800 dark:text-neutral-200">project.md</code> se tratará como un
+                <code class="rounded bg-neutral-100 px-1 dark:bg-night-card dark:text-night-text">project.md</code> se tratará como un
                 proyecto. Crea una subcarpeta con su
-                <code class="rounded bg-neutral-100 px-1 dark:bg-neutral-800 dark:text-neutral-200">project.md</code> y pulsa «Reescanear».
+                <code class="rounded bg-neutral-100 px-1 dark:bg-night-card dark:text-night-text">project.md</code> y pulsa «Reescanear».
               </p>
             </div>
           } @else {
@@ -305,8 +305,8 @@ function readStoredTheme(): Theme {
           class="pointer-events-none fixed bottom-5 left-1/2 z-[70] flex max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur"
           [class]="
             t.kind === 'success'
-              ? 'border-emerald-200 bg-white/95 text-emerald-700 dark:border-emerald-800/70 dark:bg-neutral-900/95 dark:text-emerald-300'
-              : 'border-red-200 bg-white/95 text-red-700 dark:border-red-800/70 dark:bg-neutral-900/95 dark:text-red-300'
+              ? 'border-emerald-200 bg-white/95 text-emerald-700 dark:border-emerald-800/70 dark:bg-night-panel/95 dark:text-emerald-300'
+              : 'border-red-200 bg-white/95 text-red-700 dark:border-red-800/70 dark:bg-night-panel/95 dark:text-red-300'
           "
           [attr.role]="t.kind === 'success' ? 'status' : 'alert'"
           aria-live="polite"

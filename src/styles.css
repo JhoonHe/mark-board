@@ -2,6 +2,18 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --color-night-base: #0b0e14;
+  --color-night-panel: #111622;
+  --color-night-border: #1e293b;
+  --color-night-card: #161d2d;
+  --color-night-card-border: #253046;
+  --color-night-card-hover: #1c2538;
+  --color-night-elevated: #141b29;
+  --color-night-text: #e6edf3;
+  --color-night-muted: #8b9bb4;
+}
+
 @layer base {
   html {
     color-scheme: light;

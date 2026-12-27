@@ -87,7 +87,7 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
 
       @if (selectedProjectId() === null) {
         <div
-          class="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-neutral-300 text-sm text-neutral-400 dark:border-neutral-700 dark:text-neutral-500"
+          class="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-neutral-300 text-sm text-neutral-400 dark:border-night-border dark:text-night-muted"
         >
           <app-icon name="layout-dashboard" [size]="24" />
           <span>Selecciona un proyecto para ver su tablero.</span>
@@ -101,12 +101,12 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
               [cdkDropListData]="tasksByStatus()[column.status]"
               [cdkDropListSortingDisabled]="true"
               (cdkDropListDropped)="onDrop($event)"
-              class="kanban-column flex min-w-[14.5rem] flex-1 flex-col rounded-xl border border-neutral-200/80 bg-neutral-100/70 dark:border-neutral-800 dark:bg-neutral-900/60"
+              class="kanban-column flex min-w-[14.5rem] flex-1 flex-col rounded-xl border border-neutral-200/80 bg-neutral-100/70 dark:border-night-border dark:bg-night-panel"
             >
               <header
-                class="flex items-center justify-between border-b border-neutral-200/80 px-3 py-2.5 dark:border-neutral-800"
+                class="flex items-center justify-between border-b border-neutral-200/80 px-3 py-2.5 dark:border-night-border"
               >
-                <h2 class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
+                <h2 class="flex min-w-0 items-center gap-2 text-[13px] font-semibold uppercase tracking-wide text-neutral-600 dark:text-night-muted">
                   <span
                     class="h-2 w-2 shrink-0 rounded-full"
                     [class]="columnDotClasses(column.status)"
@@ -114,7 +114,7 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
                   ></span>
                   <span class="truncate">{{ column.label }}</span>
                 </h2>
-                <span class="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-neutral-500 shadow-sm ring-1 ring-neutral-200/70 dark:bg-neutral-800 dark:text-neutral-300 dark:ring-neutral-700">
+                <span class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-neutral-500 shadow-sm ring-1 ring-neutral-200/70 dark:bg-night-card dark:text-night-text dark:ring-night-card-border">
                   {{ tasksByStatus()[column.status].length }}
                 </span>
               </header>
@@ -135,14 +135,14 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
                   />
                 } @empty {
                   <div
-                    class="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-neutral-300/80 bg-white/50 px-3 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900/30"
+                    class="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-neutral-300/80 bg-white/50 px-3 py-8 text-center dark:border-night-border dark:bg-night-base/40"
                   >
                     <app-icon
                       [name]="emptyIcon(column.status)"
                       [size]="20"
-                      class="text-neutral-300 dark:text-neutral-600"
+                      class="text-neutral-300 dark:text-night-muted"
                     />
-                    <p class="text-xs font-medium text-neutral-400 dark:text-neutral-500">
+                    <p class="text-xs font-medium text-neutral-400 dark:text-night-muted">
                       {{ emptyText(column.status) }}
                     </p>
                   </div>
@@ -154,7 +154,7 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
       }
 
       @if (taskErrors().length > 0) {
-        <section class="shrink-0 rounded-lg border border-red-200 bg-white dark:border-red-900/60 dark:bg-neutral-900">
+        <section class="shrink-0 rounded-lg border border-red-200 bg-white dark:border-red-900/60 dark:bg-night-panel">
           <button
             type="button"
             class="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-semibold text-red-700 dark:text-red-300"
@@ -172,7 +172,7 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
               @for (error of taskErrors(); track error.ruta) {
                 <li class="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-sm">
                   <span class="min-w-0 truncate">
-                    <span class="font-mono text-xs text-neutral-500 dark:text-neutral-400">{{ error.fileName }}</span>
+                    <span class="font-mono text-xs text-neutral-500 dark:text-night-muted">{{ error.fileName }}</span>
                     @if (error.code === 'DUPLICATE_TASK_ID') {
                       <span
                         class="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/60 dark:text-red-200"
@@ -186,7 +186,7 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
                         Frontmatter inválido
                       </span>
                     }
-                    <span class="ml-2 text-xs text-neutral-500 dark:text-neutral-400">{{ error.message }}</span>
+                    <span class="ml-2 text-xs text-neutral-500 dark:text-night-muted">{{ error.message }}</span>
                   </span>
                   <button
                     type="button"
