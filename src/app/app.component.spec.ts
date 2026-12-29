@@ -1062,6 +1062,62 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
     );
   });
 
+  it('muestra Elegir carpeta en el sidebar y Reescanear junto a En directo con spinner y toast', async () => {
+    const project = makeProject();
+    const task = makeTask();
+    ipc.getAppConfig.mockResolvedValue(
+      makeConfig({
+        rootDir: ROOT,
+        uiPrefs: { selectedProjectId: 'p1', theme: 'system' },
+      }),
+    );
+    ipc.scanWorkspace.mockResolvedValue([project]);
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([task], [], project));
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    const header = fixture.nativeElement.querySelector('header') as HTMLElement;
+    expect(header.textContent).not.toContain('Elegir carpeta');
+    expect(header.textContent).not.toContain('Reescanear');
+    expect(header.textContent).toContain('En directo');
+
+    const chooseBtn = fixture.nativeElement.querySelector(
+      'aside button[aria-label="Elegir carpeta raíz"]',
+    ) as HTMLButtonElement | null;
+    expect(chooseBtn).not.toBeNull();
+    expect(chooseBtn?.title).toBe('Elegir carpeta raíz');
+    expect(chooseBtn?.textContent?.trim()).toBe('');
+    expect(chooseBtn?.querySelector('svg')).not.toBeNull();
+
+    const rescanBtn = header.querySelector(
+      'button[aria-label="Reescanear tareas"]',
+    ) as HTMLButtonElement | null;
+    expect(rescanBtn).not.toBeNull();
+    expect(rescanBtn?.title).toBe('Reescanear tareas');
+    expect(rescanBtn?.textContent?.trim()).toBe('');
+
+    rescanBtn!.click();
+    fixture.detectChanges();
+    expect(rescanBtn!.disabled).toBe(true);
+    expect(rescanBtn!.getAttribute('aria-busy')).toBe('true');
+    expect(
+      rescanBtn!.querySelector('app-icon')?.classList.contains('animate-spin'),
+    ).toBe(true);
+
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    await flushAsync();
+    fixture.detectChanges();
+
+    expect(rescanBtn!.disabled).toBe(false);
+    expect(rescanBtn!.getAttribute('aria-busy')).toBe('false');
+    expect(
+      rescanBtn!.querySelector('app-icon')?.classList.contains('animate-spin'),
+    ).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('Tablero actualizado');
+  });
+
   describe('tema claro/oscuro', () => {
     function createFixtureWithStoredTheme(stored: string | null): ComponentFixture<AppComponent> {
       localStorage.clear();

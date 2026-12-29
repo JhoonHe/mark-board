@@ -42,6 +42,7 @@ const THEME_STORAGE_KEY = 'markboard-theme';
 const COPIED_HIGHLIGHT_MS = 1500;
 const TOAST_SUCCESS_MS = 2600;
 const TOAST_ERROR_MS = 4500;
+const RESCAN_MIN_MS = 400;
 
 function readStoredTheme(): Theme {
   try {
@@ -90,26 +91,43 @@ function readStoredTheme(): Theme {
               </span>
             </div>
             @if (rootDir() !== null) {
-              @if (watcherError() !== null) {
-                <span
-                  class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-amber-600 dark:text-amber-400"
-                  title="El watcher reportó un error"
-                >
-                  <span class="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true"></span>
-                  Watcher con error
-                </span>
-              } @else {
-                <span
-                  class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-emerald-600 dark:text-emerald-400"
-                  title="Escuchando cambios en tasks/"
-                >
+              <div class="flex items-center gap-1.5">
+                @if (watcherError() !== null) {
                   <span
-                    class="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"
-                    aria-hidden="true"
-                  ></span>
-                  En directo
-                </span>
-              }
+                    class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-amber-600 dark:text-amber-400"
+                    title="El watcher reportó un error"
+                  >
+                    <span class="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true"></span>
+                    Watcher con error
+                  </span>
+                } @else {
+                  <span
+                    class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-emerald-600 dark:text-emerald-400"
+                    title="Escuchando cambios en tasks/"
+                  >
+                    <span
+                      class="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"
+                      aria-hidden="true"
+                    ></span>
+                    En directo
+                  </span>
+                }
+                <button
+                  type="button"
+                  class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 disabled:cursor-default disabled:opacity-60 dark:text-night-muted dark:hover:bg-night-card dark:hover:text-night-text"
+                  title="Reescanear tareas"
+                  aria-label="Reescanear tareas"
+                  [attr.aria-busy]="isRescanning()"
+                  [disabled]="loading() || isRescanning()"
+                  (click)="rescan()"
+                >
+                  <app-icon
+                    name="refresh-cw"
+                    [size]="12"
+                    [class.animate-spin]="isRescanning()"
+                  />
+                </button>
+              </div>
             } @else {
               <span
                 class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-neutral-400 dark:text-night-muted"
@@ -144,30 +162,6 @@ function readStoredTheme(): Theme {
               }
             </select>
           </label>
-
-          <button
-            type="button"
-            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 text-[13px] font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:opacity-50 dark:border-night-card-border dark:bg-night-card dark:text-night-text dark:hover:bg-night-card-hover"
-            title="Elegir carpeta"
-            aria-label="Elegir carpeta"
-            [disabled]="loading()"
-            (click)="chooseRootDir()"
-          >
-            <app-icon name="folder-open" [size]="15" />
-            <span class="hidden sm:inline">Elegir carpeta</span>
-          </button>
-
-          <button
-            type="button"
-            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 text-[13px] font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:opacity-50 dark:border-night-card-border dark:bg-night-card dark:text-night-text dark:hover:bg-night-card-hover"
-            title="Reescanear"
-            aria-label="Reescanear"
-            [disabled]="loading()"
-            (click)="rescan()"
-          >
-            <app-icon name="refresh-cw" [size]="15" />
-            <span class="hidden sm:inline">Reescanear</span>
-          </button>
 
           <button
             type="button"
@@ -237,9 +231,21 @@ function readStoredTheme(): Theme {
               <app-icon name="folder-open" [size]="14" />
               Proyectos
             </span>
-            <span class="rounded-full bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-500 dark:bg-night-card dark:text-night-text">
-              {{ projectCount() }}
-            </span>
+            <div class="flex items-center gap-1.5">
+              <span class="rounded-full bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-500 dark:bg-night-card dark:text-night-text">
+                {{ projectCount() }}
+              </span>
+              <button
+                type="button"
+                class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:cursor-default disabled:opacity-50 dark:text-night-muted dark:hover:bg-night-card dark:hover:text-night-text"
+                title="Elegir carpeta raíz"
+                aria-label="Elegir carpeta raíz"
+                [disabled]="loading()"
+                (click)="chooseRootDir()"
+              >
+                <app-icon name="folder-open" [size]="14" />
+              </button>
+            </div>
           </div>
           <app-project-list class="block min-h-0 flex-1" />
         </aside>
@@ -379,6 +385,8 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly toast = signal<ToastState | null>(null);
   /** ID de la tarjeta que muestra el check temporal de prompt copiado. */
   readonly copiedTaskId = signal<string | null>(null);
+  /** `true` mientras se ejecuta un reescaneo manual (spinner y botón deshabilitado). */
+  readonly isRescanning = signal(false);
 
   /** Tema activo de la interfaz (arranca en oscuro salvo preferencia guardada). */
   readonly theme = signal<Theme>(readStoredTheme());
@@ -424,8 +432,28 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  rescan(): void {
-    void this.store.rescan().then(() => this.promptsStore.loadTemplates());
+  async rescan(): Promise<void> {
+    if (this.isRescanning()) {
+      return;
+    }
+    this.isRescanning.set(true);
+    const startedAt = Date.now();
+    try {
+      await this.store.rescan();
+      if (this.store.selectedProjectId() !== null) {
+        await this.store.reloadSelectedProject();
+      }
+      await this.promptsStore.loadTemplates();
+    } finally {
+      const remaining = RESCAN_MIN_MS - (Date.now() - startedAt);
+      if (remaining > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, remaining));
+      }
+      this.isRescanning.set(false);
+    }
+    if (!this.destroyed && this.store.error() === null) {
+      this.showToast('Tablero actualizado', 'success');
+    }
   }
 
   newTask(): void {
