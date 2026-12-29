@@ -1062,7 +1062,7 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
     );
   });
 
-  it('muestra Elegir carpeta en el sidebar y Reescanear junto a En directo con spinner y toast', async () => {
+  it('muestra Elegir carpeta en el sidebar y Reescanear junto a En directo con spinner e indicador inline', async () => {
     const project = makeProject();
     const task = makeTask();
     ipc.getAppConfig.mockResolvedValue(
@@ -1105,6 +1105,7 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
     expect(
       rescanBtn!.querySelector('app-icon')?.classList.contains('animate-spin'),
     ).toBe(true);
+    expect(header.textContent).toContain('Actualizando...');
 
     await new Promise((resolve) => setTimeout(resolve, 450));
     await flushAsync();
@@ -1115,7 +1116,11 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
     expect(
       rescanBtn!.querySelector('app-icon')?.classList.contains('animate-spin'),
     ).toBe(false);
-    expect(fixture.nativeElement.textContent).toContain('Tablero actualizado');
+    expect(header.textContent).toContain('Tablero actualizado');
+    expect(header.textContent).not.toContain('Actualizando...');
+    expect(
+      fixture.nativeElement.querySelector('.fixed.bottom-4.right-4'),
+    ).toBeNull();
   });
 
   it('filtra tarjetas en tiempo real desde el header y limpia con el botón x', async () => {

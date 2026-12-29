@@ -43,6 +43,8 @@ const COPIED_HIGHLIGHT_MS = 1500;
 const TOAST_SUCCESS_MS = 2600;
 const TOAST_ERROR_MS = 4500;
 const RESCAN_MIN_MS = 400;
+const RESCAN_FEEDBACK_MS = 2000;
+const RESCAN_FADE_MS = 300;
 
 function readStoredTheme(): Theme {
   try {
@@ -127,6 +129,23 @@ function readStoredTheme(): Theme {
                     [class.animate-spin]="isRescanning()"
                   />
                 </button>
+                @if (isRescanning()) {
+                  <span
+                    class="inline-flex items-center text-[11px] font-medium leading-none text-neutral-400 dark:text-night-muted"
+                    role="status"
+                  >
+                    Actualizando...
+                  </span>
+                } @else if (rescanDone()) {
+                  <span
+                    class="inline-flex items-center gap-1 text-[11px] font-medium leading-none text-emerald-600 transition-opacity duration-300 dark:text-emerald-400"
+                    [class.opacity-0]="rescanFading()"
+                    role="status"
+                  >
+                    <app-icon name="check" [size]="11" />
+                    Tablero actualizado
+                  </span>
+                }
               </div>
             } @else {
               <span
@@ -455,6 +474,10 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly copiedTaskId = signal<string | null>(null);
   /** `true` mientras se ejecuta un reescaneo manual (spinner y botón deshabilitado). */
   readonly isRescanning = signal(false);
+  /** `true` mientras se muestra el indicador inline de reescaneo completado. */
+  readonly rescanDone = signal(false);
+  /** `true` durante el fade-out del indicador inline de reescaneo. */
+  readonly rescanFading = signal(false);
   /** Texto del filtro rápido del header (solo filtra en memoria, no toca `.md`). */
   readonly quickFilter = signal('');
 
@@ -464,6 +487,8 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly unlisteners: UnlistenFn[] = [];
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
+  private rescanFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private rescanFadeTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
 
   constructor() {
@@ -489,6 +514,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.destroyed = true;
     this.clearToastTimer();
     this.clearCopiedTimer();
+    this.clearRescanFeedbackTimers();
     for (const unlisten of this.unlisteners.splice(0)) {
       this.callUnlisten(unlisten);
     }
@@ -506,6 +532,9 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.isRescanning()) {
       return;
     }
+    this.clearRescanFeedbackTimers();
+    this.rescanDone.set(false);
+    this.rescanFading.set(false);
     this.isRescanning.set(true);
     const startedAt = Date.now();
     try {
@@ -522,7 +551,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.isRescanning.set(false);
     }
     if (!this.destroyed && this.store.error() === null) {
-      this.showToast('Tablero actualizado', 'success');
+      this.showRescanDone();
     }
   }
 
@@ -655,6 +684,34 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.copiedTimer !== null) {
       clearTimeout(this.copiedTimer);
       this.copiedTimer = null;
+    }
+  }
+
+  private showRescanDone(): void {
+    this.clearRescanFeedbackTimers();
+    this.rescanDone.set(true);
+    this.rescanFading.set(false);
+    this.rescanFeedbackTimer = setTimeout(() => {
+      this.rescanFeedbackTimer = null;
+      this.rescanFading.set(true);
+      this.rescanFadeTimer = setTimeout(() => {
+        this.rescanFadeTimer = null;
+        if (!this.destroyed) {
+          this.rescanDone.set(false);
+          this.rescanFading.set(false);
+        }
+      }, RESCAN_FADE_MS);
+    }, RESCAN_FEEDBACK_MS);
+  }
+
+  private clearRescanFeedbackTimers(): void {
+    if (this.rescanFeedbackTimer !== null) {
+      clearTimeout(this.rescanFeedbackTimer);
+      this.rescanFeedbackTimer = null;
+    }
+    if (this.rescanFadeTimer !== null) {
+      clearTimeout(this.rescanFadeTimer);
+      this.rescanFadeTimer = null;
     }
   }
 
