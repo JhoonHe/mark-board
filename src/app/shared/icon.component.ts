@@ -26,6 +26,7 @@ export type IconName =
   | 'inbox'
   | 'loader'
   | 'message-circle'
+  | 'search'
   | 'trash';
 
 @Component({
@@ -389,6 +390,22 @@ export type IconName =
           stroke-linejoin="round"
         >
           <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+        </svg>
+      }
+      @case ('search') {
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          [attr.width]="size()"
+          [attr.height]="size()"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
         </svg>
       }
       @case ('trash') {

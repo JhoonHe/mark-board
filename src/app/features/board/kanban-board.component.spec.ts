@@ -223,6 +223,42 @@ describe('KanbanBoardComponent', () => {
     ).not.toBeNull();
   });
 
+  it('filtra tarjetas por ID o título en todas las columnas sin modificar las tareas', () => {
+    tasks.set([
+      makeTask({ id: 'T-001', titulo: 'Diseñar tablero', estado: 'pendiente' }),
+      makeTask({ id: 'T-002', titulo: 'Pipeline de render', estado: 'en_curso' }),
+      makeTask({ id: 'T-010', titulo: 'Documentar API', estado: 'hecha' }),
+    ]);
+
+    fixture.componentRef.setInput('filterQuery', 'render');
+    fixture.detectChanges();
+    let cards = fixture.nativeElement.querySelectorAll('app-task-card') as NodeListOf<HTMLElement>;
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain('T-002');
+
+    // Búsqueda por ID en otra columna.
+    fixture.componentRef.setInput('filterQuery', 't-010');
+    fixture.detectChanges();
+    cards = fixture.nativeElement.querySelectorAll('app-task-card');
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain('T-010');
+
+    // Insensible a mayúsculas y tildes.
+    fixture.componentRef.setInput('filterQuery', 'disenar');
+    fixture.detectChanges();
+    cards = fixture.nativeElement.querySelectorAll('app-task-card');
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain('T-001');
+
+    fixture.componentRef.setInput('filterQuery', 'sin-coincidencias');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('app-task-card')).toHaveLength(0);
+    expect(fixture.nativeElement.textContent).toContain('Sin coincidencias');
+
+    // El estado original de las tareas no se altera.
+    expect(tasks()).toHaveLength(3);
+  });
+
   it('muestra el banner de conflicto y recarga desde disco', () => {
     conflict.set({
       code: 'CONFLICT',

@@ -1118,6 +1118,67 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
     expect(fixture.nativeElement.textContent).toContain('Tablero actualizado');
   });
 
+  it('filtra tarjetas en tiempo real desde el header y limpia con el botón x', async () => {
+    const project = makeProject();
+    const taskA = makeTask({
+      id: 'T-001',
+      titulo: 'Diseñar tablero',
+      estado: 'pendiente',
+      ruta: 'tasks/T-001-disenar-tablero.md',
+      fileName: 'T-001-disenar-tablero.md',
+    });
+    const taskB = makeTask({
+      id: 'T-002',
+      titulo: 'Pipeline de render',
+      estado: 'en_curso',
+      ruta: 'tasks/T-002-pipeline-de-render.md',
+      fileName: 'T-002-pipeline-de-render.md',
+    });
+    ipc.getAppConfig.mockResolvedValue(
+      makeConfig({
+        rootDir: ROOT,
+        uiPrefs: { selectedProjectId: 'p1', theme: 'system' },
+      }),
+    );
+    ipc.scanWorkspace.mockResolvedValue([project]);
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([taskA, taskB], [], project));
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('app-task-card')).toHaveLength(2);
+
+    const filterInput = fixture.nativeElement.querySelector(
+      'header input[name="quickFilter"]',
+    ) as HTMLInputElement;
+    expect(filterInput).not.toBeNull();
+    expect(filterInput.placeholder).toBe('Filtrar por ID o título...');
+
+    filterInput.value = 'render';
+    filterInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    let cards = fixture.nativeElement.querySelectorAll('app-task-card') as NodeListOf<HTMLElement>;
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain('T-002');
+
+    const clearButton = fixture.nativeElement.querySelector(
+      'header button[aria-label="Limpiar filtro"]',
+    ) as HTMLButtonElement | null;
+    expect(clearButton).not.toBeNull();
+    clearButton!.click();
+    fixture.detectChanges();
+
+    cards = fixture.nativeElement.querySelectorAll('app-task-card');
+    expect(cards).toHaveLength(2);
+    expect(filterInput.value).toBe('');
+    // El filtro es solo de UI: no se invoca ninguna escritura IPC.
+    expect(ipc.updateTask).not.toHaveBeenCalled();
+    expect(ipc.updateTaskStatus).not.toHaveBeenCalled();
+    expect(store.tasks()).toHaveLength(2);
+  });
+
   describe('tema claro/oscuro', () => {
     function createFixtureWithStoredTheme(stored: string | null): ComponentFixture<AppComponent> {
       localStorage.clear();
@@ -1139,13 +1200,21 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
       themed.detectChanges();
 
       expect(document.documentElement.classList.contains('dark')).toBe(true);
+      // El toggle de tema vive en el pie fijo del sidebar, no en el header.
+      expect(
+        themed.nativeElement.querySelector('header button[aria-label^="Cambiar a tema"]'),
+      ).toBeNull();
       const toLight = themed.nativeElement.querySelector(
-        'button[aria-label="Cambiar a tema claro"]',
+        'aside footer button[aria-label="Cambiar a tema claro"]',
       ) as HTMLButtonElement | null;
       expect(toLight).not.toBeNull();
-      // Solo ícono (sin texto) para no recortar el borde derecho del header.
+      expect(toLight?.getAttribute('title')).toBe('Cambiar tema');
       expect(toLight?.textContent?.trim()).toBe('');
       expect(toLight?.querySelector('svg')).not.toBeNull();
+      // El pie está separado por un borde superior sutil.
+      expect(
+        (toLight?.parentElement as HTMLElement)?.className,
+      ).toContain('border-t');
 
       toLight!.click();
       themed.detectChanges();
@@ -1153,9 +1222,10 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
       expect(document.documentElement.classList.contains('dark')).toBe(false);
       expect(localStorage.getItem('markboard-theme')).toBe('light');
       const toDark = themed.nativeElement.querySelector(
-        'button[aria-label="Cambiar a tema oscuro"]',
+        'aside footer button[aria-label="Cambiar a tema oscuro"]',
       ) as HTMLButtonElement | null;
       expect(toDark).not.toBeNull();
+      expect(toDark?.getAttribute('title')).toBe('Cambiar tema');
       expect(toDark?.textContent?.trim()).toBe('');
       expect(toDark?.querySelector('svg')).not.toBeNull();
 
@@ -1175,7 +1245,9 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
 
       expect(document.documentElement.classList.contains('dark')).toBe(false);
       expect(
-        themed.nativeElement.querySelector('button[aria-label="Cambiar a tema oscuro"]'),
+        themed.nativeElement.querySelector(
+          'aside footer button[aria-label="Cambiar a tema oscuro"]',
+        ),
       ).not.toBeNull();
       themed.destroy();
     });
@@ -1188,7 +1260,9 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
 
       expect(document.documentElement.classList.contains('dark')).toBe(true);
       expect(
-        themed.nativeElement.querySelector('button[aria-label="Cambiar a tema claro"]'),
+        themed.nativeElement.querySelector(
+          'aside footer button[aria-label="Cambiar a tema claro"]',
+        ),
       ).not.toBeNull();
       themed.destroy();
     });

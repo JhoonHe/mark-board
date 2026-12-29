@@ -53,6 +53,19 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
   hecha: 'bg-emerald-500',
 };
 
+/** Normaliza texto para búsquedas sin distinguir mayúsculas ni tildes. */
+function normalizeFilterText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function matchesQuery(task: TaskItem, tokens: string[]): boolean {
+  const haystack = normalizeFilterText(`${task.id} ${task.titulo}`);
+  return tokens.every((token) => haystack.includes(token));
+}
+
 @Component({
   selector: 'app-kanban-board',
   standalone: true,
@@ -98,7 +111,7 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
             <section
               cdkDropList
               [id]="column.status"
-              [cdkDropListData]="tasksByStatus()[column.status]"
+              [cdkDropListData]="visibleTasksByStatus()[column.status]"
               [cdkDropListSortingDisabled]="true"
               (cdkDropListDropped)="onDrop($event)"
               class="kanban-column flex min-w-[14.5rem] flex-1 flex-col rounded-xl border border-neutral-200/80 bg-neutral-100/70 dark:border-night-border dark:bg-night-panel"
@@ -115,11 +128,11 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
                   <span class="truncate">{{ column.label }}</span>
                 </h2>
                 <span class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-neutral-500 shadow-sm ring-1 ring-neutral-200/70 dark:bg-night-card dark:text-night-text dark:ring-night-card-border">
-                  {{ tasksByStatus()[column.status].length }}
+                  {{ visibleTasksByStatus()[column.status].length }}
                 </span>
               </header>
               <div class="flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto p-2">
-                @for (task of tasksByStatus()[column.status]; track task.id; let i = $index) {
+                @for (task of visibleTasksByStatus()[column.status]; track task.id; let i = $index) {
                   <app-task-card
                     cdkDrag
                     [cdkDragData]="task"
@@ -139,12 +152,12 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
                     class="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-neutral-300/80 bg-white/50 px-3 py-8 text-center dark:border-night-border dark:bg-night-base/40"
                   >
                     <app-icon
-                      [name]="emptyIcon(column.status)"
+                      [name]="hasFilter() ? 'search' : emptyIcon(column.status)"
                       [size]="20"
                       class="text-neutral-300 dark:text-night-muted"
                     />
                     <p class="text-xs font-medium text-neutral-400 dark:text-night-muted">
-                      {{ emptyText(column.status) }}
+                      {{ hasFilter() ? 'Sin coincidencias' : emptyText(column.status) }}
                     </p>
                   </div>
                 }
@@ -218,6 +231,8 @@ export class KanbanBoardComponent {
   readonly templateId = input<string | null>(null);
   /** ID de la tarjeta que acaba de copiar su prompt (check temporal). */
   readonly copiedTaskId = input<string | null>(null);
+  /** Texto del filtro rápido del header (filtra en memoria, sin tocar archivos). */
+  readonly filterQuery = input<string>('');
 
   /** Emite el `id` de la tarea al hacer clic en una tarjeta (edición en T-009). */
   readonly openTask = output<string>();
@@ -233,6 +248,27 @@ export class KanbanBoardComponent {
   readonly openComments = output<string>();
 
   readonly errorPanelOpen = signal<boolean>(true);
+
+  private readonly filterTokens = computed<string[]>(() => {
+    const query = normalizeFilterText(this.filterQuery().trim());
+    return query === '' ? [] : query.split(/\s+/);
+  });
+
+  readonly hasFilter = computed<boolean>(() => this.filterTokens().length > 0);
+
+  readonly visibleTasksByStatus = computed<Record<TaskStatus, TaskItem[]>>(() => {
+    const grouped = this.tasksByStatus();
+    const tokens = this.filterTokens();
+    if (tokens.length === 0) {
+      return grouped;
+    }
+    return {
+      pendiente: grouped.pendiente.filter((task) => matchesQuery(task, tokens)),
+      en_curso: grouped.en_curso.filter((task) => matchesQuery(task, tokens)),
+      en_revision: grouped.en_revision.filter((task) => matchesQuery(task, tokens)),
+      hecha: grouped.hecha.filter((task) => matchesQuery(task, tokens)),
+    };
+  });
 
   readonly conflictPath = computed<string | null>(() => {
     const c = this.conflict();

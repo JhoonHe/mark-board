@@ -91,7 +91,7 @@ function readStoredTheme(): Theme {
               </span>
             </div>
             @if (rootDir() !== null) {
-              <div class="flex items-center gap-1.5">
+              <div class="flex items-center gap-2">
                 @if (watcherError() !== null) {
                   <span
                     class="inline-flex items-center gap-1.5 text-[11px] font-medium leading-none text-amber-600 dark:text-amber-400"
@@ -114,7 +114,7 @@ function readStoredTheme(): Theme {
                 }
                 <button
                   type="button"
-                  class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 disabled:cursor-default disabled:opacity-60 dark:text-night-muted dark:hover:bg-night-card dark:hover:text-night-text"
+                  class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-transparent text-neutral-400 transition-colors hover:border-neutral-200 hover:bg-neutral-100 hover:text-neutral-700 disabled:cursor-default disabled:opacity-60 disabled:hover:border-transparent disabled:hover:bg-transparent dark:text-night-muted dark:hover:border-night-card-border dark:hover:bg-night-card dark:hover:text-night-text"
                   title="Reescanear tareas"
                   aria-label="Reescanear tareas"
                   [attr.aria-busy]="isRescanning()"
@@ -139,7 +139,41 @@ function readStoredTheme(): Theme {
           </div>
         </div>
 
-        <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+        <div class="order-last flex w-full min-w-0 items-center md:order-none md:w-auto md:flex-1 md:justify-center">
+          <div class="relative flex h-8 w-full max-w-xs items-center">
+            <span
+              class="pointer-events-none absolute left-2.5 text-neutral-400 dark:text-night-muted"
+              aria-hidden="true"
+            >
+              <app-icon name="search" [size]="14" />
+            </span>
+            <input
+              type="text"
+              name="quickFilter"
+              autocomplete="off"
+              spellcheck="false"
+              class="quick-filter-input h-8 w-full rounded-lg border pl-8 pr-8 text-xs transition-colors"
+              placeholder="Filtrar por ID o título..."
+              aria-label="Filtrar tareas por ID o título"
+              [value]="quickFilter()"
+              (input)="onQuickFilterInput($event)"
+              (keydown.escape)="clearQuickFilter()"
+            />
+            @if (quickFilter().length > 0) {
+              <button
+                type="button"
+                class="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-200/70 hover:text-neutral-700 dark:text-night-muted dark:hover:bg-night-card-hover dark:hover:text-night-text"
+                title="Limpiar filtro"
+                aria-label="Limpiar filtro"
+                (click)="clearQuickFilter()"
+              >
+                <app-icon name="x" [size]="12" />
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="ml-auto flex shrink-0 items-center justify-end gap-1.5">
           <label
             class="flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2 text-xs text-neutral-500 dark:border-night-card-border dark:bg-night-card dark:text-night-muted"
             [title]="activeTemplateTitle()"
@@ -172,16 +206,6 @@ function readStoredTheme(): Theme {
           >
             <app-icon name="plus" [size]="15" />
             <span>Nueva tarea</span>
-          </button>
-
-          <button
-            type="button"
-            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:border-night-card-border dark:bg-night-card dark:text-night-muted dark:hover:bg-night-card-hover dark:hover:text-night-text"
-            [attr.aria-label]="theme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
-            [attr.title]="theme() === 'dark' ? 'Tema oscuro activo: cambiar a claro' : 'Tema claro activo: cambiar a oscuro'"
-            (click)="toggleTheme()"
-          >
-            <app-icon [name]="theme() === 'dark' ? 'sun' : 'moon'" [size]="16" />
           </button>
         </div>
       </header>
@@ -248,6 +272,27 @@ function readStoredTheme(): Theme {
             </div>
           </div>
           <app-project-list class="block min-h-0 flex-1" />
+          <footer
+            class="flex shrink-0 items-center justify-between gap-2 border-t border-neutral-200 px-3 py-2 dark:border-night-border"
+          >
+            <button
+              type="button"
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-800 dark:border-night-card-border dark:bg-night-card dark:text-night-muted dark:hover:bg-night-card-hover dark:hover:text-night-text"
+              title="Cambiar tema"
+              [attr.aria-label]="theme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+              (click)="toggleTheme()"
+            >
+              <app-icon [name]="theme() === 'dark' ? 'sun' : 'moon'" [size]="15" />
+            </button>
+            @if (shortRootPath() !== '') {
+              <span
+                class="min-w-0 truncate text-right text-[11px] leading-none text-neutral-400 dark:text-night-muted"
+                [title]="rootDir() ?? ''"
+              >
+                {{ shortRootPath() }}
+              </span>
+            }
+          </footer>
         </aside>
 
         <main class="min-w-0 flex-1 overflow-hidden p-4">
@@ -294,6 +339,7 @@ function readStoredTheme(): Theme {
               class="block h-full"
               [templateId]="activeTemplateId()"
               [copiedTaskId]="copiedTaskId()"
+              [filterQuery]="quickFilter()"
               (openTask)="openTask($event)"
               (openRawFile)="openRawFile($event)"
               (copyPrompt)="copyTaskPrompt($event)"
@@ -320,16 +366,24 @@ function readStoredTheme(): Theme {
 
       @if (toast(); as t) {
         <div
-          class="pointer-events-none fixed bottom-5 left-1/2 z-[70] flex max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur"
+          class="pointer-events-none fixed bottom-4 right-4 z-[70] flex max-w-[min(24rem,calc(100vw-2rem))] items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium shadow-lg backdrop-blur"
           [class]="
             t.kind === 'success'
-              ? 'border-emerald-200 bg-white/95 text-emerald-700 dark:border-emerald-800/70 dark:bg-night-panel/95 dark:text-emerald-300'
-              : 'border-red-200 bg-white/95 text-red-700 dark:border-red-800/70 dark:bg-night-panel/95 dark:text-red-300'
+              ? 'border-neutral-200 bg-white/95 text-neutral-800 dark:border-night-card-border dark:bg-night-card dark:text-night-text'
+              : 'border-red-200 bg-white/95 text-red-700 dark:border-red-900/70 dark:bg-night-card dark:text-red-300'
           "
           [attr.role]="t.kind === 'success' ? 'status' : 'alert'"
           aria-live="polite"
         >
-          <app-icon [name]="t.kind === 'success' ? 'circle-check' : 'alert-triangle'" [size]="15" />
+          <app-icon
+            [name]="t.kind === 'success' ? 'circle-check' : 'alert-triangle'"
+            [size]="14"
+            [class]="
+              t.kind === 'success'
+                ? 'text-emerald-500 dark:text-emerald-400'
+                : 'text-red-500 dark:text-red-400'
+            "
+          />
           <span class="truncate">{{ t.message }}</span>
         </div>
       }
@@ -365,6 +419,20 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.rootDir() ?? 'Sin carpeta raíz seleccionada';
   });
 
+  /** Ruta corta de la carpeta raíz para el pie discreto del sidebar. */
+  readonly shortRootPath = computed<string>(() => {
+    const dir = this.rootDir();
+    if (dir === null) {
+      return '';
+    }
+    const parts = dir.split(/[\\/]+/).filter((part) => part.length > 0);
+    if (parts.length === 0) {
+      return dir;
+    }
+    const lastTwo = parts.slice(-2);
+    return lastTwo.join('/');
+  });
+
   readonly templates = this.promptsStore.templates;
 
   /** Plantilla activa del proyecto seleccionado (con fallback por defecto). */
@@ -387,6 +455,8 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly copiedTaskId = signal<string | null>(null);
   /** `true` mientras se ejecuta un reescaneo manual (spinner y botón deshabilitado). */
   readonly isRescanning = signal(false);
+  /** Texto del filtro rápido del header (solo filtra en memoria, no toca `.md`). */
+  readonly quickFilter = signal('');
 
   /** Tema activo de la interfaz (arranca en oscuro salvo preferencia guardada). */
   readonly theme = signal<Theme>(readStoredTheme());
@@ -496,6 +566,14 @@ export class AppComponent implements OnInit, OnDestroy {
     if (id !== '' && projectId !== null) {
       this.promptsStore.selectTemplateForProject(projectId, id);
     }
+  }
+
+  onQuickFilterInput(event: Event): void {
+    this.quickFilter.set((event.target as HTMLInputElement).value);
+  }
+
+  clearQuickFilter(): void {
+    this.quickFilter.set('');
   }
 
   async copyTaskPrompt(taskId: string): Promise<void> {
