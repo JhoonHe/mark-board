@@ -97,6 +97,16 @@ pub struct ProjectSummary {
     pub project_file_error: Option<String>,
 }
 
+/// Comentario rápido de una tarea, guardado en el cuerpo bajo `## Comentarios`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskComment {
+    /// Marca de tiempo `YYYY-MM-DD HH:mm` de creación del comentario.
+    pub timestamp: String,
+    /// Texto del comentario (una sola línea).
+    pub text: String,
+}
+
 /// Tarea válida leída desde `<proyecto>/tasks/*.md`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -113,6 +123,8 @@ pub struct TaskItem {
     pub hash: String,
     /// Cuerpo sin el bloque de frontmatter.
     pub body: String,
+    /// Comentarios rápidos extraídos de la sección `## Comentarios` (en orden).
+    pub comentarios: Vec<TaskComment>,
     pub has_bom: bool,
     pub eol: EolStyle,
 }
@@ -171,6 +183,30 @@ pub struct UpdateTaskInput {
     pub estado: Option<TaskStatus>,
     pub prioridad: Option<TaskPriority>,
     pub body: Option<String>,
+}
+
+/// Entrada para añadir un comentario rápido a una tarea.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddTaskCommentInput {
+    pub project_id: String,
+    pub task_id: String,
+    pub expected_hash: String,
+    /// Texto del comentario (se normaliza a una sola línea).
+    pub texto: String,
+    /// Marca de tiempo `YYYY-MM-DD HH:mm` (generada por el frontend en hora local).
+    pub timestamp: String,
+}
+
+/// Entrada para eliminar un comentario rápido de una tarea.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveTaskCommentInput {
+    pub project_id: String,
+    pub task_id: String,
+    pub expected_hash: String,
+    /// Índice del comentario dentro de `TaskItem.comentarios`.
+    pub index: usize,
 }
 
 /// Resumen de una plantilla de prompt (`_plantillas/*.md`), Fase 3.

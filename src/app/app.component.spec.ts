@@ -66,6 +66,7 @@ function makeTask(overrides: Partial<TaskItem> = {}): TaskItem {
     body: '## Objetivo\ncuerpo\n',
     hasBom: false,
     eol: 'lf',
+    comentarios: [],
     ...overrides,
   };
 }

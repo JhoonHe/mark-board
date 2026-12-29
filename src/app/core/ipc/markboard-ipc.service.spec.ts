@@ -108,6 +108,26 @@ describe('MarkboardIpcService', () => {
       expect(invokeMock).toHaveBeenCalledWith('update_task', { input });
     });
 
+    it('addTaskComment invoca add_task_comment con { input }', async () => {
+      const input = {
+        projectId: 'p1',
+        taskId: 'T-001',
+        expectedHash: 'abc',
+        texto: 'hola',
+        timestamp: '2026-12-29 14:30',
+      };
+      invokeMock.mockResolvedValue({});
+      await service.addTaskComment(input);
+      expect(invokeMock).toHaveBeenCalledWith('add_task_comment', { input });
+    });
+
+    it('removeTaskComment invoca remove_task_comment con { input }', async () => {
+      const input = { projectId: 'p1', taskId: 'T-001', expectedHash: 'abc', index: 1 };
+      invokeMock.mockResolvedValue({});
+      await service.removeTaskComment(input);
+      expect(invokeMock).toHaveBeenCalledWith('remove_task_comment', { input });
+    });
+
     it('readTaskRaw invoca read_task_raw con { projectId, ruta }', async () => {
       invokeMock.mockResolvedValue('---\nid: T-001\n---\n');
       await service.readTaskRaw('p1', 'tasks/T-001-x.md');

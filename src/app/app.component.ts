@@ -19,6 +19,7 @@ import type { TaskErrorItem, TaskItem } from './core/models/markboard.models';
 import { PromptsStore } from './core/state/prompts.store';
 import { WorkspaceStore } from './core/state/workspace.store';
 import { KanbanBoardComponent } from './features/board/kanban-board.component';
+import { TaskCommentsComponent } from './features/comments/task-comments.component';
 import { ProjectListComponent } from './features/projects/project-list.component';
 import { TaskModalComponent } from './features/task-modal/task-modal.component';
 import type { TaskModalMode } from './features/task-modal/task-modal.component';
@@ -58,7 +59,13 @@ function readStoredTheme(): Theme {
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ProjectListComponent, KanbanBoardComponent, TaskModalComponent, IconComponent],
+  imports: [
+    ProjectListComponent,
+    KanbanBoardComponent,
+    TaskModalComponent,
+    TaskCommentsComponent,
+    IconComponent,
+  ],
   template: `
     <div class="flex h-screen flex-col overflow-hidden bg-neutral-50 text-neutral-900 dark:bg-night-base dark:text-night-text">
       <header
@@ -286,6 +293,7 @@ function readStoredTheme(): Theme {
               (copyPrompt)="copyTaskPrompt($event)"
               (viewFile)="openTaskFile($event)"
               (copyPath)="copyTaskPath($event)"
+              (openComments)="openComments($event)"
             />
           }
         </main>
@@ -298,6 +306,10 @@ function readStoredTheme(): Theme {
           [errorItem]="m.errorItem"
           (close)="closeModal()"
         />
+      }
+
+      @if (commentsTaskId(); as taskId) {
+        <app-task-comments [taskId]="taskId" (close)="closeComments()" />
       }
 
       @if (toast(); as t) {
@@ -348,15 +360,21 @@ export class AppComponent implements OnInit, OnDestroy {
   });
 
   readonly templates = this.promptsStore.templates;
-  readonly activeTemplateId = this.promptsStore.selectedTemplateId;
+
+  /** Plantilla activa del proyecto seleccionado (con fallback por defecto). */
+  readonly activeTemplateId = computed<string | null>(() =>
+    this.promptsStore.templateIdForProject(this.store.selectedProjectId()),
+  );
 
   readonly activeTemplateTitle = computed<string>(() => {
-    const id = this.promptsStore.selectedTemplateId();
+    const id = this.activeTemplateId();
     return id === null ? 'Sin plantilla activa' : `Plantilla activa: ${id}`;
   });
 
   /** Estado del modal (crear/editar/visor raw); `null` significa cerrado. */
   readonly modal = signal<ModalState | null>(null);
+  /** `id` de la tarea cuyo panel de comentarios está abierto; `null` cerrado. */
+  readonly commentsTaskId = signal<string | null>(null);
   /** Toast flotante inferior para feedback rápido (copiar prompt/ruta). */
   readonly toast = signal<ToastState | null>(null);
   /** ID de la tarjeta que muestra el check temporal de prompt copiado. */
@@ -432,14 +450,23 @@ export class AppComponent implements OnInit, OnDestroy {
     this.modal.set({ mode: 'raw', task, errorItem: null });
   }
 
+  openComments(taskId: string): void {
+    this.commentsTaskId.set(taskId);
+  }
+
+  closeComments(): void {
+    this.commentsTaskId.set(null);
+  }
+
   closeModal(): void {
     this.modal.set(null);
   }
 
   onActiveTemplateChange(event: Event): void {
     const id = (event.target as HTMLSelectElement).value;
-    if (id !== '') {
-      this.promptsStore.selectTemplate(id);
+    const projectId = this.store.selectedProjectId();
+    if (id !== '' && projectId !== null) {
+      this.promptsStore.selectTemplateForProject(projectId, id);
     }
   }
 
@@ -449,7 +476,11 @@ export class AppComponent implements OnInit, OnDestroy {
       this.showToast('Selecciona un proyecto para copiar el prompt.', 'error');
       return;
     }
-    const templateId = await this.promptsStore.copyTaskPrompt(projectId, taskId);
+    const templateId = await this.promptsStore.copyTaskPrompt(
+      projectId,
+      taskId,
+      this.activeTemplateId(),
+    );
     if (templateId === null) {
       const reason = this.promptsStore.error()?.message ?? 'error desconocido';
       this.showToast(`No se pudo copiar el prompt de ${taskId}: ${reason}`, 'error');

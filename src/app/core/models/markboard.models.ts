@@ -37,6 +37,13 @@ export interface ProjectSummary {
   projectFileError: string | null;
 }
 
+export interface TaskComment {
+  /** Marca de tiempo `YYYY-MM-DD HH:mm` de creación del comentario. */
+  timestamp: string;
+  /** Texto del comentario (una sola línea). */
+  text: string;
+}
+
 export interface TaskItem {
   id: string;
   titulo: string;
@@ -50,6 +57,8 @@ export interface TaskItem {
   hash: string;
   /** Cuerpo sin el bloque de frontmatter. */
   body: string;
+  /** Comentarios rápidos extraídos de la sección `## Comentarios` (en orden). */
+  comentarios: TaskComment[];
   hasBom: boolean;
   eol: EolStyle;
 }
@@ -96,6 +105,24 @@ export interface UpdateTaskInput {
   estado?: TaskStatus;
   prioridad?: TaskPriority;
   body?: string;
+}
+
+export interface AddTaskCommentInput {
+  projectId: string;
+  taskId: string;
+  expectedHash: string;
+  /** Texto del comentario (se normaliza a una sola línea en el backend). */
+  texto: string;
+  /** Marca de tiempo `YYYY-MM-DD HH:mm` (hora local). */
+  timestamp: string;
+}
+
+export interface RemoveTaskCommentInput {
+  projectId: string;
+  taskId: string;
+  expectedHash: string;
+  /** Índice del comentario dentro de `TaskItem.comentarios`. */
+  index: number;
 }
 
 // --- Plantillas y prompts (Fase 3, docs/formato.md §5) --------------------

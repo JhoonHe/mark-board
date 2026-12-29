@@ -212,6 +212,65 @@ export class WorkspaceStore {
     }
   }
 
+  /** Añade un comentario rápido a una tarea y actualiza el listado. */
+  async addComment(taskId: string, texto: string, timestamp: string): Promise<void> {
+    this.error.set(null);
+    this.conflict.set(null);
+    const projectId = this.selectedProjectId();
+    const task = this.tasks().find((t) => t.id === taskId);
+    if (projectId === null || task === undefined) {
+      this.error.set({
+        code: 'NOT_FOUND',
+        message: `tarea no encontrada: ${taskId}`,
+        details: { target: taskId },
+      });
+      return;
+    }
+    try {
+      const updated = await this.ipc.addTaskComment({
+        projectId,
+        taskId,
+        expectedHash: task.hash,
+        texto,
+        timestamp,
+      });
+      this.tasks.update((current) =>
+        current.map((t) => (t.id === updated.id ? updated : t)),
+      );
+    } catch (err) {
+      this.applyMutationError(err);
+    }
+  }
+
+  /** Elimina un comentario rápido (por índice) de una tarea. */
+  async removeComment(taskId: string, index: number): Promise<void> {
+    this.error.set(null);
+    this.conflict.set(null);
+    const projectId = this.selectedProjectId();
+    const task = this.tasks().find((t) => t.id === taskId);
+    if (projectId === null || task === undefined) {
+      this.error.set({
+        code: 'NOT_FOUND',
+        message: `tarea no encontrada: ${taskId}`,
+        details: { target: taskId },
+      });
+      return;
+    }
+    try {
+      const updated = await this.ipc.removeTaskComment({
+        projectId,
+        taskId,
+        expectedHash: task.hash,
+        index,
+      });
+      this.tasks.update((current) =>
+        current.map((t) => (t.id === updated.id ? updated : t)),
+      );
+    } catch (err) {
+      this.applyMutationError(err);
+    }
+  }
+
   /** Recarga las tareas (y errores) del proyecto actualmente seleccionado. */
   async reloadSelectedProject(): Promise<void> {
     const projectId = this.selectedProjectId();
@@ -338,6 +397,15 @@ export class WorkspaceStore {
       this.config.set(updated);
     } catch (err) {
       this.error.set(this.ipc.normalizeAppError(err));
+    }
+  }
+
+  private applyMutationError(err: unknown): void {
+    const appError = this.ipc.normalizeAppError(err);
+    if (appError.code === 'CONFLICT') {
+      this.conflict.set(appError);
+    } else {
+      this.error.set(appError);
     }
   }
 

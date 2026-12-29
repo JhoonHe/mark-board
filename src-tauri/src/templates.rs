@@ -187,6 +187,7 @@ mod tests {
             file_name: "T-001-demo.md".to_string(),
             hash: "x".repeat(64),
             body: "cuerpo".to_string(),
+            comentarios: Vec::new(),
             has_bom: false,
             eol: crate::models::EolStyle::Lf,
         }

@@ -15,12 +15,14 @@ import {
   WORKSPACE_CHANGED_EVENT,
 } from '../models/markboard.models';
 import type {
+  AddTaskCommentInput,
   AppConfig,
   AppError,
   AppErrorCode,
   CreateTaskInput,
   ProjectSummary,
   ProjectTasksResult,
+  RemoveTaskCommentInput,
   RenderPromptInput,
   TaskItem,
   TemplateSummary,
@@ -71,6 +73,14 @@ export class MarkboardIpcService {
 
   updateTask(input: UpdateTaskInput): Promise<TaskItem> {
     return this.call<TaskItem>('update_task', { input });
+  }
+
+  addTaskComment(input: AddTaskCommentInput): Promise<TaskItem> {
+    return this.call<TaskItem>('add_task_comment', { input });
+  }
+
+  removeTaskComment(input: RemoveTaskCommentInput): Promise<TaskItem> {
+    return this.call<TaskItem>('remove_task_comment', { input });
   }
 
   readTaskRaw(projectId: string, ruta: string): Promise<string> {

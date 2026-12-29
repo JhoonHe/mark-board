@@ -11,13 +11,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Manager, State};
 
+use crate::comments::{self, CommentPatch};
 use crate::config;
 use crate::error::AppError;
 use crate::frontmatter;
 use crate::fs_utils;
 use crate::models::{
-    AppConfig, CreateTaskInput, ProjectSummary, ProjectTasksResult, RenderPromptInput, TaskItem,
-    TaskPriority, TaskStatus, TemplateSummary, UiPrefs, UpdateTaskInput, UpdateTaskStatusInput,
+    AddTaskCommentInput, AppConfig, CreateTaskInput, ProjectSummary, ProjectTasksResult,
+    RemoveTaskCommentInput, RenderPromptInput, TaskItem, TaskPriority, TaskStatus, TemplateSummary,
+    UiPrefs, UpdateTaskInput, UpdateTaskStatusInput,
 };
 use crate::scanner;
 use crate::surgical_edit::{self, TaskPatch};
@@ -184,6 +186,37 @@ pub fn update_task_impl(
     update_task_inner(state, &input.project_id, &input.task_id, &input.expected_hash, patch)
 }
 
+pub fn add_task_comment_impl(
+    state: &mut AppState,
+    input: AddTaskCommentInput,
+) -> Result<TaskItem, AppError> {
+    let patch = CommentPatch::Add {
+        timestamp: input.timestamp,
+        text: input.texto,
+    };
+    mutate_comments_inner(
+        state,
+        &input.project_id,
+        &input.task_id,
+        &input.expected_hash,
+        patch,
+    )
+}
+
+pub fn remove_task_comment_impl(
+    state: &mut AppState,
+    input: RemoveTaskCommentInput,
+) -> Result<TaskItem, AppError> {
+    let patch = CommentPatch::Remove { index: input.index };
+    mutate_comments_inner(
+        state,
+        &input.project_id,
+        &input.task_id,
+        &input.expected_hash,
+        patch,
+    )
+}
+
 /// Lógica compartida por `update_task_status` y `update_task`: edición
 /// quirúrgica + escritura atómica + caché de eco + actualización del índice.
 fn update_task_inner(
@@ -193,6 +226,38 @@ fn update_task_inner(
     expected_hash: &str,
     patch: TaskPatch,
 ) -> Result<TaskItem, AppError> {
+    let expected_hash = expected_hash.to_string();
+    commit_task_bytes(state, project_id, task_id, move |bytes, ruta| {
+        surgical_edit::patch_task_bytes(bytes, ruta, &expected_hash, &patch)
+    })
+}
+
+/// Lógica compartida por `add_task_comment` y `remove_task_comment`.
+fn mutate_comments_inner(
+    state: &mut AppState,
+    project_id: &str,
+    task_id: &str,
+    expected_hash: &str,
+    patch: CommentPatch,
+) -> Result<TaskItem, AppError> {
+    let expected_hash = expected_hash.to_string();
+    commit_task_bytes(state, project_id, task_id, move |bytes, ruta| {
+        comments::patch_task_comments_bytes(bytes, ruta, &expected_hash, &patch)
+    })
+}
+
+/// Aplica una transformación de bytes sobre una tarea existente y persiste el
+/// resultado de forma atómica: resuelve el archivo, produce los nuevos bytes
+/// (verificando `expected_hash` en la llamada) y actualiza el índice en memoria.
+fn commit_task_bytes<F>(
+    state: &mut AppState,
+    project_id: &str,
+    task_id: &str,
+    produce_new_bytes: F,
+) -> Result<TaskItem, AppError>
+where
+    F: FnOnce(&[u8], &str) -> Result<Vec<u8>, AppError>,
+{
     let root_dir = state.config.root_dir.clone().ok_or_else(|| AppError::ConfigError {
         reason: "no hay carpeta raíz configurada".to_string(),
     })?;
@@ -224,8 +289,8 @@ fn update_task_inner(
         reason: e.to_string(),
     })?;
 
-    // Regla 2: `patch_task_bytes` verifica el hash y devuelve CONFLICT si difiere.
-    let new_bytes = surgical_edit::patch_task_bytes(&bytes, &ruta, expected_hash, &patch)?;
+    // Regla 2: la función de parche verifica el hash y devuelve CONFLICT si difiere.
+    let new_bytes = produce_new_bytes(&bytes, &ruta)?;
     let new_hash = fs_utils::sha256_hex(&new_bytes);
 
     // Regla 9: registrar el eco ANTES de persistir; eliminar si falla.
@@ -424,6 +489,24 @@ pub fn update_task(
 ) -> Result<TaskItem, AppError> {
     let mut guard = lock(&state)?;
     update_task_impl(&mut guard, input)
+}
+
+#[tauri::command]
+pub fn add_task_comment(
+    state: State<'_, Mutex<AppState>>,
+    input: AddTaskCommentInput,
+) -> Result<TaskItem, AppError> {
+    let mut guard = lock(&state)?;
+    add_task_comment_impl(&mut guard, input)
+}
+
+#[tauri::command]
+pub fn remove_task_comment(
+    state: State<'_, Mutex<AppState>>,
+    input: RemoveTaskCommentInput,
+) -> Result<TaskItem, AppError> {
+    let mut guard = lock(&state)?;
+    remove_task_comment_impl(&mut guard, input)
 }
 
 #[tauri::command]

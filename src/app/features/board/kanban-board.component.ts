@@ -132,6 +132,7 @@ const COLUMN_DOT_CLASSES: Record<TaskStatus, string> = {
                     (approveTask)="approveTask($event)"
                     (viewFile)="viewFile.emit($event)"
                     (copyPath)="copyPath.emit($event)"
+                    (openComments)="openComments.emit($event)"
                   />
                 } @empty {
                   <div
@@ -228,6 +229,8 @@ export class KanbanBoardComponent {
   readonly viewFile = output<TaskItem>();
   /** Emite la tarea al pedir copiar su ruta relativa. */
   readonly copyPath = output<TaskItem>();
+  /** Emite el `id` de la tarea al abrir el panel de comentarios. */
+  readonly openComments = output<string>();
 
   readonly errorPanelOpen = signal<boolean>(true);
 

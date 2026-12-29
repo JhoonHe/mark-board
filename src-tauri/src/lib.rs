@@ -9,6 +9,7 @@ use crate::models::AppConfig;
 use crate::scanner::WorkspaceIndex;
 
 pub mod commands;
+pub mod comments;
 pub mod config;
 pub mod error;
 pub mod frontmatter;
@@ -102,6 +103,8 @@ pub fn run() {
             commands::create_task,
             commands::update_task_status,
             commands::update_task,
+            commands::add_task_comment,
+            commands::remove_task_comment,
             commands::read_task_raw,
             commands::list_templates,
             commands::render_prompt,

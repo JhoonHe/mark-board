@@ -137,6 +137,19 @@ const PRIORITY_DOT_CLASSES: Record<TaskPriority, string> = {
       >
         <app-icon name="file-text" [size]="13" />
         <span class="truncate font-mono"># {{ task().id }} · markdown</span>
+        @if (commentCount() > 0) {
+          <button
+            type="button"
+            class="ml-auto flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 font-medium text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:text-night-muted dark:hover:bg-slate-700/50 dark:hover:text-night-text"
+            [attr.title]="commentCount() === 1 ? '1 comentario' : commentCount() + ' comentarios'"
+            [attr.aria-label]="commentCount() === 1 ? '1 comentario' : commentCount() + ' comentarios'"
+            (mousedown)="stop($event)"
+            (click)="onOpenComments($event)"
+          >
+            <app-icon name="message-circle" [size]="13" />
+            <span>{{ commentCount() }}</span>
+          </button>
+        }
       </div>
 
       @if (menuOpen()) {
@@ -153,6 +166,15 @@ const PRIORITY_DOT_CLASSES: Record<TaskPriority, string> = {
           role="menu"
           (mousedown)="stop($event)"
         >
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-neutral-700 transition-colors hover:bg-neutral-100 dark:text-night-text dark:hover:bg-night-card-hover"
+            role="menuitem"
+            (click)="onOpenComments($event)"
+          >
+            <app-icon name="message-circle" [size]="14" />
+            Comentarios
+          </button>
           <button
             type="button"
             class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-neutral-700 transition-colors hover:bg-neutral-100 dark:text-night-text dark:hover:bg-night-card-hover"
@@ -195,6 +217,8 @@ export class TaskCardComponent {
   readonly viewFile = output<TaskItem>();
   /** Emite la tarea al pedir copiar su ruta relativa. */
   readonly copyPath = output<TaskItem>();
+  /** Emite el `id` de la tarea al abrir el panel de comentarios. */
+  readonly openComments = output<string>();
 
   readonly menuOpen = signal<boolean>(false);
 
@@ -206,6 +230,7 @@ export class TaskCardComponent {
     () => PRIORITY_DOT_CLASSES[this.task().prioridad],
   );
   protected readonly isRunning = computed<boolean>(() => this.task().estado === 'en_curso');
+  protected readonly commentCount = computed<number>(() => this.task().comentarios.length);
   protected readonly copyTooltip = computed<string>(
     () => `Copiar prompt (${this.templateId() ?? 'sin plantilla'})`,
   );
@@ -262,6 +287,12 @@ export class TaskCardComponent {
     event.stopPropagation();
     this.menuOpen.set(false);
     this.viewFile.emit(this.task());
+  }
+
+  onOpenComments(event: Event): void {
+    event.stopPropagation();
+    this.menuOpen.set(false);
+    this.openComments.emit(this.task().id);
   }
 
   onCopyPath(event: Event): void {

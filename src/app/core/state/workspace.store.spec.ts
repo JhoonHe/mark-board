@@ -24,6 +24,7 @@ function makeTask(overrides: Partial<TaskItem> = {}): TaskItem {
     body: '## Objetivo\n',
     hasBom: false,
     eol: 'lf',
+    comentarios: [],
     ...overrides,
   };
 }
@@ -78,6 +79,8 @@ describe('WorkspaceStore', () => {
   let createTask: ReturnType<typeof vi.fn>;
   let updateTaskStatus: ReturnType<typeof vi.fn>;
   let updateTask: ReturnType<typeof vi.fn>;
+  let addTaskComment: ReturnType<typeof vi.fn>;
+  let removeTaskComment: ReturnType<typeof vi.fn>;
   let readTaskRaw: ReturnType<typeof vi.fn>;
 
   let store: WorkspaceStore;
@@ -93,6 +96,8 @@ describe('WorkspaceStore', () => {
       createTask,
       updateTaskStatus,
       updateTask,
+      addTaskComment,
+      removeTaskComment,
       readTaskRaw,
       pickRootDirectory: vi.fn(),
       normalizeAppError,
@@ -109,6 +114,8 @@ describe('WorkspaceStore', () => {
     createTask = vi.fn();
     updateTaskStatus = vi.fn();
     updateTask = vi.fn();
+    addTaskComment = vi.fn();
+    removeTaskComment = vi.fn();
     readTaskRaw = vi.fn();
     store = new WorkspaceStore(buildIpc());
   });
@@ -178,6 +185,83 @@ describe('WorkspaceStore', () => {
       expect(createTask).toHaveBeenCalledWith({ projectId: 'p1', titulo: 'Nueva' });
       expect(result).toEqual(created);
       expect(store.tasks().map((t) => t.id)).toEqual(['T-001', 'T-002']);
+    });
+  });
+
+  describe('comentarios rápidos', () => {
+    async function initWithTask(task: TaskItem = makeTask()): Promise<void> {
+      getAppConfig.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: 'p1', theme: 'system' } }),
+      );
+      scanWorkspace.mockResolvedValue([makeProject()]);
+      getProjectTasks.mockResolvedValue(makeTasksResult([task]));
+      await store.init();
+    }
+
+    it('addComment añade el comentario y actualiza la tarea', async () => {
+      await initWithTask();
+      const updated = {
+        ...makeTask(),
+        comentarios: [{ timestamp: '2026-12-29 14:30', text: 'hola' }],
+      };
+      addTaskComment.mockResolvedValue(updated);
+
+      await store.addComment('T-001', 'hola', '2026-12-29 14:30');
+
+      expect(addTaskComment).toHaveBeenCalledWith({
+        projectId: 'p1',
+        taskId: 'T-001',
+        expectedHash: 'hash-001',
+        texto: 'hola',
+        timestamp: '2026-12-29 14:30',
+      });
+      expect(store.tasks()[0].comentarios).toEqual([
+        { timestamp: '2026-12-29 14:30', text: 'hola' },
+      ]);
+    });
+
+    it('removeComment elimina por índice y actualiza la tarea', async () => {
+      const task = makeTask({
+        comentarios: [
+          { timestamp: '2026-12-29 14:30', text: 'uno' },
+          { timestamp: '2026-12-29 15:00', text: 'dos' },
+        ],
+      });
+      await initWithTask(task);
+
+      const updated = {
+        ...task,
+        comentarios: [{ timestamp: '2026-12-29 14:30', text: 'uno' }],
+      };
+      removeTaskComment.mockResolvedValue(updated);
+
+      await store.removeComment('T-001', 1);
+
+      expect(removeTaskComment).toHaveBeenCalledWith({
+        projectId: 'p1',
+        taskId: 'T-001',
+        expectedHash: 'hash-001',
+        index: 1,
+      });
+      expect(store.tasks()[0].comentarios).toHaveLength(1);
+    });
+
+    it('addComment captura CONFLICT en el banner', async () => {
+      await initWithTask();
+      addTaskComment.mockRejectedValue({
+        code: 'CONFLICT',
+        message: 'El archivo fue modificado externamente antes de guardar.',
+        details: {
+          path: 'tasks/T-001-tarea-de-ejemplo.md',
+          expectedHash: 'hash-001',
+          currentHash: 'otro',
+        },
+      });
+
+      await store.addComment('T-001', 'hola', '2026-12-29 14:30');
+
+      expect(store.conflict()?.code).toBe('CONFLICT');
+      expect(store.error()).toBeNull();
     });
   });
 

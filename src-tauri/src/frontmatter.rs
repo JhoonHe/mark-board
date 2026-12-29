@@ -10,6 +10,7 @@
 
 use serde::Deserialize;
 
+use crate::comments::parse_comments;
 use crate::fs_utils::{sha256_hex, split_bom_and_detect_eol, split_frontmatter};
 use crate::models::{TaskErrorItem, TaskItem, TaskPriority, TaskStatus};
 
@@ -251,6 +252,8 @@ pub fn parse_task_file(bytes: &[u8], ruta: &str, file_name: &str) -> Result<Task
         }
     }
 
+    let comentarios = parse_comments(parts.body);
+
     Ok(TaskItem {
         id: fm.id,
         titulo: fm.titulo,
@@ -261,6 +264,7 @@ pub fn parse_task_file(bytes: &[u8], ruta: &str, file_name: &str) -> Result<Task
         file_name: file_name.to_string(),
         hash,
         body: parts.body.to_string(),
+        comentarios,
         has_bom,
         eol,
     })

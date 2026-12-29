@@ -14,10 +14,48 @@ const COPIED_RESET_MS = 1500;
 /** Plantilla activa por defecto cuando existe en el workspace. */
 export const DEFAULT_TEMPLATE_ID = 'opencode-implementar';
 
+/** Clave de `localStorage` del mapa de plantillas activas por proyecto. */
+export const TEMPLATE_BY_PROJECT_STORAGE_KEY = 'markboard_plantilla_por_proyecto';
+
+function readStoredTemplatesByProject(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(TEMPLATE_BY_PROJECT_STORAGE_KEY);
+    if (raw === null) {
+      return {};
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<string, string> = {};
+    for (const [projectId, value] of Object.entries(parsed)) {
+      if (typeof value === 'string' && value !== '') {
+        result[projectId] = value;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function persistTemplatesByProject(map: Record<string, string>): void {
+  try {
+    localStorage.setItem(TEMPLATE_BY_PROJECT_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Si localStorage no está disponible, el mapa sigue activo en memoria.
+  }
+}
+
 @Injectable({ providedIn: 'root' })
 export class PromptsStore {
   readonly templates = signal<TemplateSummary[]>([]);
+  /** Plantilla seleccionada en el modal de generación de prompts. */
   readonly selectedTemplateId = signal<string | null>(null);
+  /** Plantilla activa elegida para cada proyecto (`projectId -> templateId`). */
+  readonly templatesByProject = signal<Record<string, string>>(
+    readStoredTemplatesByProject(),
+  );
   readonly selectedTaskId = signal<string | null>(null);
   readonly values = signal<Record<string, string>>({});
   readonly rendered = signal<string | null>(null);
@@ -87,6 +125,35 @@ export class PromptsStore {
     } finally {
       this.loading.set(false);
     }
+  }
+
+  /**
+   * Plantilla activa de un proyecto: la guardada si sigue existiendo en el
+   * workspace; si no, `opencode-implementar` cuando existe o la primera.
+   */
+  templateIdForProject(projectId: string | null): string | null {
+    const templates = this.templates();
+    if (templates.length === 0) {
+      return null;
+    }
+    if (projectId !== null) {
+      const stored = this.templatesByProject()[projectId];
+      if (stored !== undefined && templates.some((t) => t.id === stored)) {
+        return stored;
+      }
+    }
+    const preferred = templates.find((t) => t.id === DEFAULT_TEMPLATE_ID);
+    return (preferred ?? templates[0]).id;
+  }
+
+  /** Guarda la plantilla activa únicamente para `projectId` y la persiste. */
+  selectTemplateForProject(projectId: string, templateId: string): void {
+    if (templateId === '') {
+      return;
+    }
+    const next = { ...this.templatesByProject(), [projectId]: templateId };
+    this.templatesByProject.set(next);
+    persistTemplatesByProject(next);
   }
 
   /** Selecciona una plantilla y reinicia los valores y el render previo. */
@@ -165,13 +232,16 @@ export class PromptsStore {
   }
 
   /**
-   * Renderiza el prompt de una tarea con la plantilla activa (sin variables
-   * manuales) y lo copia al portapapeles. Devuelve el id de la plantilla usada
-   * o `null` si falló (el error queda en `error`).
+   * Renderiza el prompt de una tarea con la plantilla indicada (por defecto la
+   * del modal; sin variables manuales) y lo copia al portapapeles. Devuelve el
+   * id de la plantilla usada o `null` si falló (el error queda en `error`).
    */
-  async copyTaskPrompt(projectId: string, taskId: string): Promise<string | null> {
-    const templateId = this.selectedTemplateId();
-    if (templateId === null) {
+  async copyTaskPrompt(
+    projectId: string,
+    taskId: string,
+    templateId: string | null = this.selectedTemplateId(),
+  ): Promise<string | null> {
+    if (templateId === null || templateId === '') {
       this.error.set({
         code: 'INVALID_INPUT',
         message: 'no hay plantilla activa',
