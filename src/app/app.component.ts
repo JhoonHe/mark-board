@@ -15,11 +15,16 @@ import {
 import type { UnlistenFn } from '@tauri-apps/api/event';
 
 import { MarkboardIpcService } from './core/ipc/markboard-ipc.service';
-import type { TaskErrorItem, TaskItem } from './core/models/markboard.models';
+import type {
+  CreateProjectMdResult,
+  TaskErrorItem,
+  TaskItem,
+} from './core/models/markboard.models';
 import { PromptsStore } from './core/state/prompts.store';
 import { WorkspaceStore } from './core/state/workspace.store';
 import { KanbanBoardComponent } from './features/board/kanban-board.component';
 import { TaskCommentsComponent } from './features/comments/task-comments.component';
+import { HelpModalComponent } from './features/help/help-modal.component';
 import { ProjectListComponent } from './features/projects/project-list.component';
 import { TaskModalComponent } from './features/task-modal/task-modal.component';
 import type { TaskModalMode } from './features/task-modal/task-modal.component';
@@ -67,6 +72,7 @@ function readStoredTheme(): Theme {
     KanbanBoardComponent,
     TaskModalComponent,
     TaskCommentsComponent,
+    HelpModalComponent,
     IconComponent,
   ],
   template: `
@@ -292,7 +298,7 @@ function readStoredTheme(): Theme {
           </div>
           <app-project-list class="block min-h-0 flex-1" />
           <footer
-            class="flex shrink-0 items-center justify-between gap-2 border-t border-neutral-200 px-3 py-2 dark:border-night-border"
+            class="flex shrink-0 items-center gap-2 border-t border-neutral-200 px-3 py-2 dark:border-night-border"
           >
             <button
               type="button"
@@ -303,9 +309,18 @@ function readStoredTheme(): Theme {
             >
               <app-icon [name]="theme() === 'dark' ? 'sun' : 'moon'" [size]="15" />
             </button>
+            <button
+              type="button"
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-800 dark:border-night-card-border dark:bg-night-card dark:text-night-muted dark:hover:bg-night-card-hover dark:hover:text-night-text"
+              title="Cómo configurar un proyecto"
+              aria-label="Cómo configurar un proyecto"
+              (click)="openHelp()"
+            >
+              <app-icon name="circle-help" [size]="15" />
+            </button>
             @if (shortRootPath() !== '') {
               <span
-                class="min-w-0 truncate text-right text-[11px] leading-none text-neutral-400 dark:text-night-muted"
+                class="ml-auto min-w-0 truncate text-right text-[11px] leading-none text-neutral-400 dark:text-night-muted"
                 [title]="rootDir() ?? ''"
               >
                 {{ shortRootPath() }}
@@ -381,6 +396,15 @@ function readStoredTheme(): Theme {
 
       @if (commentsTaskId(); as taskId) {
         <app-task-comments [taskId]="taskId" (close)="closeComments()" />
+      }
+
+      @if (helpOpen()) {
+        <app-help-modal
+          (close)="closeHelp()"
+          (copyExample)="copyTaskExample($event)"
+          (copyProjectExample)="copyProjectExample($event)"
+          (projectCreated)="onProjectCreated($event)"
+        />
       }
 
       @if (toast(); as t) {
@@ -468,6 +492,8 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly modal = signal<ModalState | null>(null);
   /** `id` de la tarea cuyo panel de comentarios está abierto; `null` cerrado. */
   readonly commentsTaskId = signal<string | null>(null);
+  /** `true` mientras el modal de ayuda está abierto. */
+  readonly helpOpen = signal(false);
   /** Toast flotante inferior para feedback rápido (copiar prompt/ruta). */
   readonly toast = signal<ToastState | null>(null);
   /** ID de la tarjeta que muestra el check temporal de prompt copiado. */
@@ -587,6 +613,45 @@ export class AppComponent implements OnInit, OnDestroy {
 
   closeModal(): void {
     this.modal.set(null);
+  }
+
+  openHelp(): void {
+    this.helpOpen.set(true);
+  }
+
+  closeHelp(): void {
+    this.helpOpen.set(false);
+  }
+
+  async copyTaskExample(markdown: string): Promise<void> {
+    try {
+      await this.ipc.copyToClipboard(markdown);
+      this.showToast('Ejemplo de tarea copiado', 'success');
+    } catch (err) {
+      const appError = this.ipc.normalizeAppError(err);
+      this.showToast(`No se pudo copiar el ejemplo: ${appError.message}`, 'error');
+    }
+  }
+
+  async copyProjectExample(markdown: string): Promise<void> {
+    try {
+      await this.ipc.copyToClipboard(markdown);
+      this.showToast('Ejemplo de project.md copiado', 'success');
+    } catch (err) {
+      const appError = this.ipc.normalizeAppError(err);
+      this.showToast(`No se pudo copiar el ejemplo: ${appError.message}`, 'error');
+    }
+  }
+
+  async onProjectCreated(result: CreateProjectMdResult): Promise<void> {
+    this.closeHelp();
+    await this.store.rescan();
+    if (this.store.error() !== null) {
+      const reason = this.store.error()?.message ?? 'error desconocido';
+      this.showToast(`project.md creado, pero falló el reescaneo: ${reason}`, 'error');
+      return;
+    }
+    this.showToast(`project.md creado para «${result.nombre}»`, 'success');
   }
 
   onActiveTemplateChange(event: Event): void {

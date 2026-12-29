@@ -108,6 +108,8 @@ function makeIpcMock() {
     renderPrompt: vi.fn(),
     copyToClipboard: vi.fn().mockResolvedValue(undefined),
     pickRootDirectory: vi.fn(),
+    inspectProjectDir: vi.fn(),
+    createProjectMd: vi.fn(),
     onWorkspaceChanged: vi.fn().mockResolvedValue(() => {}),
     onWatcherError: vi.fn().mockResolvedValue(() => {}),
     normalizeAppError: (err: unknown): AppError => real.normalizeAppError(err),
@@ -1182,6 +1184,124 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
     expect(ipc.updateTask).not.toHaveBeenCalled();
     expect(ipc.updateTaskStatus).not.toHaveBeenCalled();
     expect(store.tasks()).toHaveLength(2);
+  });
+
+  it('abre la ayuda desde el pie del sidebar, copia el ejemplo y cierra con Cerrar', async () => {
+    ipc.getAppConfig.mockResolvedValue(makeConfig());
+    ipc.scanWorkspace.mockResolvedValue([]);
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    const helpButton = fixture.nativeElement.querySelector(
+      'aside footer button[aria-label="Cómo configurar un proyecto"]',
+    ) as HTMLButtonElement | null;
+    expect(helpButton).not.toBeNull();
+    expect(helpButton?.title).toBe('Cómo configurar un proyecto');
+    expect(helpButton?.textContent?.trim()).toBe('');
+    expect(helpButton?.querySelector('svg')).not.toBeNull();
+
+    // Vive en el pie fijo del sidebar, junto al toggle de tema.
+    const themeButton = fixture.nativeElement.querySelector(
+      'aside footer button[aria-label="Cambiar a tema claro"]',
+    ) as HTMLButtonElement | null;
+    expect(themeButton).not.toBeNull();
+    expect(helpButton?.parentElement).toBe(themeButton?.parentElement);
+
+    helpButton!.click();
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement | null;
+    expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute('aria-label')).toBe('Cómo configurar un proyecto');
+    expect(dialog?.textContent).toContain('Estructura de carpetas');
+    expect(dialog?.textContent).toContain('tasks/T-001-ejemplo.md');
+    expect(dialog?.textContent).toContain('estado: pendiente');
+    expect(dialog?.textContent).toContain('## Comentarios');
+
+    clickButton(dialog!, 'Copiar ejemplo');
+    await flushAsync();
+    fixture.detectChanges();
+
+    expect(ipc.copyToClipboard).toHaveBeenCalledTimes(1);
+    expect(ipc.copyToClipboard.mock.calls[0][0]).toContain('id: T-001');
+    expect(ipc.copyToClipboard.mock.calls[0][0]).toContain('prioridad: media');
+    expect(fixture.nativeElement.textContent).toContain('Ejemplo de tarea copiado');
+
+    clickButton(dialog!, 'Cerrar');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('crea project.md desde la ayuda, reescanea el workspace y muestra toast de confirmación', async () => {
+    const createdProject = makeProject({
+      id: 'nuevo',
+      nombre: 'Nuevo Proyecto',
+      dirName: 'nuevo',
+    });
+    ipc.getAppConfig.mockResolvedValue(
+      makeConfig({ rootDir: ROOT, uiPrefs: { selectedProjectId: null, theme: 'system' } }),
+    );
+    ipc.scanWorkspace.mockResolvedValueOnce([]).mockResolvedValueOnce([createdProject]);
+    ipc.pickRootDirectory.mockResolvedValue(`${ROOT}\\nuevo`);
+    ipc.inspectProjectDir.mockResolvedValue({
+      dirName: 'nuevo',
+      projectMdExists: false,
+      tasksDirExists: false,
+    });
+    ipc.createProjectMd.mockResolvedValue({
+      dirPath: `${ROOT}\\nuevo`,
+      dirName: 'nuevo',
+      nombre: 'Nuevo Proyecto',
+      createdTasksDir: true,
+      overwritten: false,
+    });
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    const helpButton = fixture.nativeElement.querySelector(
+      'aside footer button[aria-label="Cómo configurar un proyecto"]',
+    ) as HTMLButtonElement;
+    helpButton.click();
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    clickButton(dialog, 'Crear project.md');
+    await flushAsync();
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    const nameInput = dialog.querySelector('input[name="nombre"]') as HTMLInputElement;
+    expect(nameInput.value).toBe('nuevo');
+    nameInput.value = 'Nuevo Proyecto';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    clickButton(dialog, 'Crear project.md');
+    await flushAsync();
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    expect(ipc.createProjectMd).toHaveBeenCalledWith({
+      dirPath: `${ROOT}\\nuevo`,
+      nombre: 'Nuevo Proyecto',
+      descripcion: null,
+      creado: null,
+      createTasksDir: true,
+      overwrite: false,
+    });
+    expect(ipc.scanWorkspace).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('project.md creado para «Nuevo Proyecto»');
+    expect(fixture.nativeElement.querySelector('app-project-list')?.textContent).toContain(
+      'Nuevo Proyecto',
+    );
   });
 
   describe('tema claro/oscuro', () => {

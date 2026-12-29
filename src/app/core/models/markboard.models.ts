@@ -79,6 +79,32 @@ export interface ProjectTasksResult {
   errors: TaskErrorItem[];
 }
 
+/** Información de una carpeta antes de crear su `project.md`. */
+export interface ProjectDirInfo {
+  dirName: string;
+  projectMdExists: boolean;
+  tasksDirExists: boolean;
+}
+
+/** Entrada para crear (o sobrescribir con confirmación) `project.md`. */
+export interface CreateProjectMdInput {
+  dirPath: string;
+  nombre: string;
+  descripcion: string | null;
+  creado: string | null;
+  createTasksDir: boolean;
+  overwrite: boolean;
+}
+
+/** Resultado de crear `project.md` en una carpeta. */
+export interface CreateProjectMdResult {
+  dirPath: string;
+  dirName: string;
+  nombre: string;
+  createdTasksDir: boolean;
+  overwritten: boolean;
+}
+
 export interface CreateTaskInput {
   projectId: string;
   titulo: string;

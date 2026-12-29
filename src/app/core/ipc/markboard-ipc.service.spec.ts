@@ -154,6 +154,29 @@ describe('MarkboardIpcService', () => {
       await expect(service.renderPrompt(input)).resolves.toBe('Prompt generado');
       expect(invokeMock).toHaveBeenCalledWith('render_prompt', { input });
     });
+
+    it('inspectProjectDir invoca inspect_project_dir con { path }', async () => {
+      const info = { dirName: 'p', projectMdExists: false, tasksDirExists: false };
+      invokeMock.mockResolvedValue(info);
+      await expect(service.inspectProjectDir('C:\\MisProyectos\\p')).resolves.toEqual(info);
+      expect(invokeMock).toHaveBeenCalledWith('inspect_project_dir', {
+        path: 'C:\\MisProyectos\\p',
+      });
+    });
+
+    it('createProjectMd invoca create_project_md con { input }', async () => {
+      const input = {
+        dirPath: 'C:\\MisProyectos\\p',
+        nombre: 'Proyecto',
+        descripcion: null,
+        creado: '2026-12-29',
+        createTasksDir: true,
+        overwrite: false,
+      };
+      invokeMock.mockResolvedValue({});
+      await service.createProjectMd(input);
+      expect(invokeMock).toHaveBeenCalledWith('create_project_md', { input });
+    });
   });
 
   describe('pickRootDirectory', () => {

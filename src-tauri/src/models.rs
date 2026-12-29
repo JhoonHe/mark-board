@@ -209,6 +209,38 @@ pub struct RemoveTaskCommentInput {
     pub index: usize,
 }
 
+/// Información de una carpeta candidata a proyecto antes de crear `project.md`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDirInfo {
+    pub dir_name: String,
+    pub project_md_exists: bool,
+    pub tasks_dir_exists: bool,
+}
+
+/// Entrada para crear `project.md` en una carpeta elegida por el usuario.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateProjectMdInput {
+    pub dir_path: String,
+    pub nombre: String,
+    pub descripcion: Option<String>,
+    pub creado: Option<String>,
+    pub create_tasks_dir: bool,
+    pub overwrite: bool,
+}
+
+/// Resultado de crear (o sobrescribir) `project.md`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateProjectMdResult {
+    pub dir_path: String,
+    pub dir_name: String,
+    pub nombre: String,
+    pub created_tasks_dir: bool,
+    pub overwritten: bool,
+}
+
 /// Resumen de una plantilla de prompt (`_plantillas/*.md`), Fase 3.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

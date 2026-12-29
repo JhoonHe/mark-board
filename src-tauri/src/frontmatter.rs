@@ -57,7 +57,7 @@ fn first_line_is_delim(text: &str) -> bool {
 }
 
 /// Valida una fecha de calendario `YYYY-MM-DD`.
-fn is_valid_iso_date(s: &str) -> bool {
+pub(crate) fn is_valid_iso_date(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() != 10 {
         return false;

@@ -19,7 +19,10 @@ import type {
   AppConfig,
   AppError,
   AppErrorCode,
+  CreateProjectMdInput,
+  CreateProjectMdResult,
   CreateTaskInput,
+  ProjectDirInfo,
   ProjectSummary,
   ProjectTasksResult,
   RemoveTaskCommentInput,
@@ -61,6 +64,16 @@ export class MarkboardIpcService {
 
   getProjectTasks(projectId: string): Promise<ProjectTasksResult> {
     return this.call<ProjectTasksResult>('get_project_tasks', { projectId });
+  }
+
+  /** Inspecciona una carpeta candidata a proyecto sin modificar el disco. */
+  inspectProjectDir(path: string): Promise<ProjectDirInfo> {
+    return this.call<ProjectDirInfo>('inspect_project_dir', { path });
+  }
+
+  /** Crea `project.md` (y opcionalmente `tasks/`) en la carpeta indicada. */
+  createProjectMd(input: CreateProjectMdInput): Promise<CreateProjectMdResult> {
+    return this.call<CreateProjectMdResult>('create_project_md', { input });
   }
 
   createTask(input: CreateTaskInput): Promise<TaskItem> {

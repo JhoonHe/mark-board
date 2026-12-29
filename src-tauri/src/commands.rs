@@ -17,9 +17,10 @@ use crate::error::AppError;
 use crate::frontmatter;
 use crate::fs_utils;
 use crate::models::{
-    AddTaskCommentInput, AppConfig, CreateTaskInput, ProjectSummary, ProjectTasksResult,
-    RemoveTaskCommentInput, RenderPromptInput, TaskItem, TaskPriority, TaskStatus, TemplateSummary,
-    UiPrefs, UpdateTaskInput, UpdateTaskStatusInput,
+    AddTaskCommentInput, AppConfig, CreateProjectMdInput, CreateProjectMdResult, CreateTaskInput,
+    ProjectDirInfo, ProjectSummary, ProjectTasksResult, RemoveTaskCommentInput, RenderPromptInput,
+    TaskItem, TaskPriority, TaskStatus, TemplateSummary, UiPrefs, UpdateTaskInput,
+    UpdateTaskStatusInput,
 };
 use crate::scanner;
 use crate::surgical_edit::{self, TaskPatch};
@@ -106,6 +107,242 @@ pub fn get_project_tasks_impl(
         tasks: project.tasks.clone(),
         errors: project.errors.clone(),
     })
+}
+
+// --- Configuración asistida de proyectos --------------------------------
+
+/// Inspecciona una carpeta candidata a proyecto sin modificar nada en disco.
+pub fn inspect_project_dir_impl(path: &str) -> Result<ProjectDirInfo, AppError> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::InvalidInput {
+            field: "path".to_string(),
+            reason: "la ruta de la carpeta está vacía".to_string(),
+        });
+    }
+
+    let dir = Path::new(trimmed);
+    let meta = fs::metadata(dir).map_err(|e| AppError::IoError {
+        path: trimmed.to_string(),
+        reason: e.to_string(),
+    })?;
+    if !meta.is_dir() {
+        return Err(AppError::InvalidInput {
+            field: "path".to_string(),
+            reason: format!("'{trimmed}' no es un directorio"),
+        });
+    }
+
+    let dir_name = project_dir_name(dir)?;
+    Ok(ProjectDirInfo {
+        dir_name,
+        project_md_exists: dir.join("project.md").exists(),
+        tasks_dir_exists: dir.join("tasks").is_dir(),
+    })
+}
+
+/// Crea (o sobrescribe, solo con `overwrite = true`) `project.md` en la carpeta
+/// indicada y crea `tasks/` si se solicita. Nunca sobrescribe sin confirmación.
+pub fn create_project_md_impl(
+    state: &mut AppState,
+    input: CreateProjectMdInput,
+) -> Result<CreateProjectMdResult, AppError> {
+    let trimmed_path = input.dir_path.trim();
+    if trimmed_path.is_empty() {
+        return Err(AppError::InvalidInput {
+            field: "dirPath".to_string(),
+            reason: "la ruta de la carpeta está vacía".to_string(),
+        });
+    }
+
+    let dir = Path::new(trimmed_path);
+    let meta = fs::metadata(dir).map_err(|e| AppError::IoError {
+        path: trimmed_path.to_string(),
+        reason: e.to_string(),
+    })?;
+    if !meta.is_dir() {
+        return Err(AppError::InvalidInput {
+            field: "dirPath".to_string(),
+            reason: format!("'{trimmed_path}' no es un directorio"),
+        });
+    }
+
+    let dir_name = project_dir_name(dir)?;
+    let nombre = input.nombre.trim();
+    if nombre.is_empty() {
+        return Err(AppError::InvalidInput {
+            field: "nombre".to_string(),
+            reason: "el nombre del proyecto está vacío".to_string(),
+        });
+    }
+    if nombre.contains(['\r', '\n']) {
+        return Err(AppError::InvalidInput {
+            field: "nombre".to_string(),
+            reason: "el nombre no puede contener saltos de línea".to_string(),
+        });
+    }
+
+    let descripcion = input
+        .descripcion
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(d) = descripcion {
+        if d.contains(['\r', '\n']) {
+            return Err(AppError::InvalidInput {
+                field: "descripcion".to_string(),
+                reason: "la descripción no puede contener saltos de línea".to_string(),
+            });
+        }
+    }
+
+    let creado = input
+        .creado
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(c) = creado {
+        if !frontmatter::is_valid_iso_date(c) {
+            return Err(AppError::InvalidInput {
+                field: "creado".to_string(),
+                reason: format!("creado no es una fecha válida YYYY-MM-DD: {c}"),
+            });
+        }
+    }
+
+    let project_md = dir.join("project.md");
+    let already_exists = project_md.exists();
+    if already_exists && !input.overwrite {
+        let current_hash = fs::read(&project_md)
+            .map(|bytes| fs_utils::sha256_hex(&bytes))
+            .unwrap_or_default();
+        return Err(AppError::Conflict {
+            path: project_md.display().to_string(),
+            expected_hash: String::new(),
+            current_hash,
+        });
+    }
+
+    let text = render_project_md(nombre, descripcion, creado);
+    let bytes = text.as_bytes();
+
+    // Re-parsear con el parser real antes de escribir (Regla 7).
+    let parsed = frontmatter::parse_project_file(bytes, &dir_name);
+    if let Some(error) = parsed.project_file_error {
+        return Err(AppError::IoError {
+            path: project_md.display().to_string(),
+            reason: format!("el project.md generado no es válido: {error}"),
+        });
+    }
+
+    let tasks_dir = dir.join("tasks");
+    let tasks_dir_existed = tasks_dir.is_dir();
+    if input.create_tasks_dir && !tasks_dir_existed {
+        fs::create_dir_all(&tasks_dir).map_err(|e| AppError::IoError {
+            path: tasks_dir.display().to_string(),
+            reason: e.to_string(),
+        })?;
+    }
+
+    let hash = fs_utils::sha256_hex(bytes);
+    state.register_self_write(&project_md, &hash);
+    if let Err(e) = fs_utils::atomic_write_bytes(&project_md, bytes) {
+        state.remove_self_write(&project_md);
+        return Err(e);
+    }
+
+    if let Some(root) = state.config.root_dir.as_deref() {
+        state.index = scanner::scan_workspace(Path::new(root))?;
+    }
+
+    Ok(CreateProjectMdResult {
+        dir_path: trimmed_path.to_string(),
+        dir_name,
+        nombre: parsed.nombre,
+        created_tasks_dir: input.create_tasks_dir && !tasks_dir_existed,
+        overwritten: already_exists,
+    })
+}
+
+fn project_dir_name(dir: &Path) -> Result<String, AppError> {
+    let name = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| AppError::InvalidInput {
+            field: "path".to_string(),
+            reason: "no se pudo obtener el nombre de la carpeta".to_string(),
+        })?;
+    Ok(name.to_string())
+}
+
+/// Escala YAML simple y segura: deja texto plano cuando es inofensivo y lo
+/// entrecomilla con escapes JSON/YAML cuando puede confundirse con sintaxis.
+fn yaml_scalar(value: &str) -> String {
+    let lower = value.to_ascii_lowercase();
+    let first = value.chars().next().unwrap_or('\0');
+    let needs_quotes = value.is_empty()
+        || value != value.trim()
+        || matches!(lower.as_str(), "true" | "false" | "null" | "~")
+        || value.parse::<f64>().is_ok()
+        || matches!(
+            first,
+            '-' | '?'
+                | ':'
+                | ','
+                | '['
+                | ']'
+                | '{'
+                | '}'
+                | '#'
+                | '&'
+                | '*'
+                | '!'
+                | '|'
+                | '>'
+                | '\''
+                | '"'
+                | '%'
+                | '@'
+                | '`'
+        )
+        || value.contains(": ")
+        || value.contains(" #")
+        || value.ends_with(':')
+        || value.contains(['\t', '\r', '\n']);
+
+    if !needs_quotes {
+        return value.to_string();
+    }
+
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for c in value.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn render_project_md(nombre: &str, descripcion: Option<&str>, creado: Option<&str>) -> String {
+    let mut out = String::from("---\n");
+    out.push_str(&format!("nombre: {}\n", yaml_scalar(nombre)));
+    if let Some(d) = descripcion {
+        out.push_str(&format!("descripcion: {}\n", yaml_scalar(d)));
+    }
+    if let Some(c) = creado {
+        out.push_str(&format!("creado: {}\n", yaml_scalar(c)));
+    }
+    out.push_str("---\n");
+    out
 }
 
 // --- Mutación ------------------------------------------------------------
@@ -534,6 +771,20 @@ pub fn render_prompt(
     render_prompt_impl(&guard, input)
 }
 
+#[tauri::command]
+pub fn inspect_project_dir(path: String) -> Result<ProjectDirInfo, AppError> {
+    inspect_project_dir_impl(&path)
+}
+
+#[tauri::command]
+pub fn create_project_md(
+    state: State<'_, Mutex<AppState>>,
+    input: CreateProjectMdInput,
+) -> Result<CreateProjectMdResult, AppError> {
+    let mut guard = lock(&state)?;
+    create_project_md_impl(&mut guard, input)
+}
+
 // --- Helpers -------------------------------------------------------------
 
 fn resolve_config_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
@@ -578,6 +829,150 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::{ThemePreference, UiPrefs};
+    use crate::scanner::WorkspaceIndex;
+
+    fn empty_state(root: Option<&Path>) -> AppState {
+        AppState::new(
+            AppConfig {
+                root_dir: root.map(|p| p.display().to_string()),
+                ui_prefs: UiPrefs {
+                    selected_project_id: None,
+                    theme: ThemePreference::System,
+                },
+            },
+            WorkspaceIndex {
+                projects: Vec::new(),
+            },
+        )
+    }
+
+    #[test]
+    fn inspect_project_dir_detects_existing_project_md_and_tasks() {
+        let dir = tempfile::tempdir().unwrap();
+        let project_dir = dir.path().join("Mi Proyecto");
+        fs::create_dir_all(project_dir.join("tasks")).unwrap();
+        fs::write(project_dir.join("project.md"), "---\nnombre: X\n---\n").unwrap();
+
+        let info = inspect_project_dir_impl(project_dir.to_str().unwrap()).unwrap();
+        assert_eq!(info.dir_name, "Mi Proyecto");
+        assert!(info.project_md_exists);
+        assert!(info.tasks_dir_exists);
+    }
+
+    #[test]
+    fn create_project_md_writes_valid_frontmatter_and_tasks_dir() {
+        let root = tempfile::tempdir().unwrap();
+        let project_dir = root.path().join("mi-proyecto");
+        fs::create_dir_all(&project_dir).unwrap();
+        let mut state = empty_state(Some(root.path()));
+
+        let result = create_project_md_impl(
+            &mut state,
+            CreateProjectMdInput {
+                dir_path: project_dir.display().to_string(),
+                nombre: "Mi Proyecto: Demo".into(),
+                descripcion: Some("Descripción con # y: dos puntos".into()),
+                creado: Some("2026-12-29".into()),
+                create_tasks_dir: true,
+                overwrite: false,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(result.dir_name, "mi-proyecto");
+        assert_eq!(result.nombre, "Mi Proyecto: Demo");
+        assert!(result.created_tasks_dir);
+        assert!(!result.overwritten);
+        assert!(project_dir.join("tasks").is_dir());
+
+        let bytes = fs::read(project_dir.join("project.md")).unwrap();
+        let parsed = frontmatter::parse_project_file(&bytes, "mi-proyecto");
+        assert_eq!(parsed.nombre, "Mi Proyecto: Demo");
+        assert_eq!(
+            parsed.descripcion.as_deref(),
+            Some("Descripción con # y: dos puntos")
+        );
+        assert_eq!(parsed.creado.as_deref(), Some("2026-12-29"));
+        assert_eq!(parsed.project_file_error, None);
+
+        // El índice en memoria queda actualizado con el proyecto nuevo.
+        assert!(state.index.projects.iter().any(|p| p.dir_name == "mi-proyecto"));
+    }
+
+    #[test]
+    fn create_project_md_refuses_overwrite_without_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let project_dir = dir.path();
+        fs::write(project_dir.join("project.md"), "original\n").unwrap();
+        let mut state = empty_state(None);
+
+        let err = create_project_md_impl(
+            &mut state,
+            CreateProjectMdInput {
+                dir_path: project_dir.display().to_string(),
+                nombre: "Nuevo".into(),
+                descripcion: None,
+                creado: None,
+                create_tasks_dir: false,
+                overwrite: false,
+            },
+        )
+        .unwrap_err();
+
+        assert_eq!(err.code(), "CONFLICT");
+        assert_eq!(
+            fs::read_to_string(project_dir.join("project.md")).unwrap(),
+            "original\n"
+        );
+        assert!(!project_dir.join("tasks").exists());
+    }
+
+    #[test]
+    fn create_project_md_overwrites_when_confirmed_and_validates_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let project_dir = dir.path().join("p");
+        fs::create_dir_all(&project_dir).unwrap();
+        fs::write(project_dir.join("project.md"), "original\n").unwrap();
+        let mut state = empty_state(None);
+
+        let invalid = create_project_md_impl(
+            &mut state,
+            CreateProjectMdInput {
+                dir_path: project_dir.display().to_string(),
+                nombre: "Nuevo".into(),
+                descripcion: None,
+                creado: Some("2026-02-30".into()),
+                create_tasks_dir: false,
+                overwrite: true,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(invalid.code(), "INVALID_INPUT");
+
+        let result = create_project_md_impl(
+            &mut state,
+            CreateProjectMdInput {
+                dir_path: project_dir.display().to_string(),
+                nombre: "Nuevo".into(),
+                descripcion: None,
+                creado: None,
+                create_tasks_dir: false,
+                overwrite: true,
+            },
+        )
+        .unwrap();
+
+        assert!(result.overwritten);
+        assert!(!result.created_tasks_dir);
+        let parsed = frontmatter::parse_project_file(
+            &fs::read(project_dir.join("project.md")).unwrap(),
+            "p",
+        );
+        assert_eq!(parsed.nombre, "Nuevo");
+        assert_eq!(parsed.descripcion, None);
+        assert_eq!(parsed.creado, None);
+    }
 
     #[test]
     fn civil_from_days_epoch_is_1970_01_01() {
