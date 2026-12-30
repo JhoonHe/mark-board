@@ -111,12 +111,13 @@ function readStoredSidebarOpen(): boolean {
               [size]="16"
             />
           </button>
-          <span
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm"
-            aria-hidden="true"
-          >
-            <app-icon name="layout-dashboard" [size]="17" />
-          </span>
+          <img
+            src="/markboard-logo.png"
+            alt="Logo de MarkBoard"
+            width="28"
+            height="28"
+            class="h-7 w-7 shrink-0 rounded-lg object-contain"
+          />
           <div class="flex min-w-0 flex-col gap-0.5">
             <div class="flex min-w-0 items-center gap-1.5 text-sm font-semibold tracking-tight">
               <span class="shrink-0">MarkBoard</span>
