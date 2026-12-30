@@ -161,6 +161,12 @@ pub enum RelevantPath {
         project_id: String,
         file_name: String,
     },
+    /// `<rootDir>/<proyecto>/docs/tasks/<archivo>.md`: tarea legada que el
+    /// escaneo migrará automáticamente a `tasks/`.
+    LegacyTaskFile {
+        project_id: String,
+        file_name: String,
+    },
 }
 
 /// Indica si la ruta contiene algún componente de directorio de [`IGNORED_DIRS`].
@@ -241,6 +247,21 @@ pub fn classify_path(root: &Path, path: &Path) -> Option<RelevantPath> {
                 && !is_temporary_file(Path::new(file))
             {
                 Some(RelevantPath::TaskFile {
+                    project_id: (*project).to_string(),
+                    file_name: (*file).to_string(),
+                })
+            } else {
+                None
+            }
+        }
+        [project, docs, tasks, file] => {
+            if *project != "_plantillas"
+                && !project.starts_with('.')
+                && *docs == "docs"
+                && *tasks == "tasks"
+                && !is_temporary_file(Path::new(file))
+            {
+                Some(RelevantPath::LegacyTaskFile {
                     project_id: (*project).to_string(),
                     file_name: (*file).to_string(),
                 })
@@ -337,6 +358,11 @@ pub fn process_paths(
             } => {
                 let path = root.join(&project_id).join("tasks").join(&file_name);
                 (project_id, path, Some(file_name))
+            }
+            RelevantPath::LegacyTaskFile { project_id, .. } => {
+                // Un cambio en docs/tasks/ obliga a reescanear para migrarlo a tasks/.
+                candidates.insert(project_id);
+                continue;
             }
         };
 
@@ -577,6 +603,13 @@ mod tests {
             Some(RelevantPath::TaskFile {
                 project_id: "mi-proyecto".to_string(),
                 file_name: "T-001-demo.md".to_string(),
+            })
+        );
+        assert_eq!(
+            classify_path(&root(), &p(&["mi-proyecto", "docs", "tasks", "F1-01.md"])),
+            Some(RelevantPath::LegacyTaskFile {
+                project_id: "mi-proyecto".to_string(),
+                file_name: "F1-01.md".to_string(),
             })
         );
     }

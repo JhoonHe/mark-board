@@ -134,11 +134,76 @@ pub fn inspect_project_dir_impl(path: &str) -> Result<ProjectDirInfo, AppError> 
     }
 
     let dir_name = project_dir_name(dir)?;
+    let mut tasks_dirs = Vec::new();
+    let mut visited = 0;
+    collect_tasks_dirs(dir, dir, 0, &mut tasks_dirs, &mut visited);
+    tasks_dirs.sort_by(|a, b| (a != "tasks").cmp(&(b != "tasks")).then_with(|| a.cmp(b)));
     Ok(ProjectDirInfo {
         dir_name,
         project_md_exists: dir.join("project.md").exists(),
         tasks_dir_exists: dir.join("tasks").is_dir(),
+        tasks_dirs,
     })
+}
+
+/// Profundidad máxima al buscar carpetas `tasks` internas para evitar recorrer
+/// repositorios enormes durante la inspección previa a crear `project.md`.
+const MAX_TASKS_SEARCH_DEPTH: usize = 4;
+/// Tope de directorios visitados en la búsqueda recursiva de `tasks`.
+const MAX_TASKS_SEARCH_DIRS: usize = 500;
+
+/// Busca carpetas llamadas `tasks` (sin distinguir mayúsculas) dentro de `dir`,
+/// saltando carpetas ocultas y directorios de build/dependencias pesados.
+/// Devuelve rutas relativas a `base` normalizadas con `/`.
+fn collect_tasks_dirs(
+    base: &Path,
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<String>,
+    visited: &mut usize,
+) {
+    if depth > MAX_TASKS_SEARCH_DEPTH || *visited >= MAX_TASKS_SEARCH_DIRS || out.len() >= 32 {
+        return;
+    }
+    let Ok(read_dir) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = read_dir.filter_map(Result::ok).collect();
+    entries.sort_by_key(|entry| entry.file_name());
+
+    for entry in entries {
+        if *visited >= MAX_TASKS_SEARCH_DIRS || out.len() >= 32 {
+            return;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() {
+            continue;
+        }
+        let name_os = entry.file_name();
+        let Some(name) = name_os.to_str() else {
+            continue;
+        };
+        if name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist" | "build") {
+            continue;
+        }
+        *visited += 1;
+        let Some(rel) = entry
+            .path()
+            .strip_prefix(base)
+            .ok()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+        else {
+            continue;
+        };
+        if name.eq_ignore_ascii_case("tasks") {
+            // No se entra dentro de una carpeta `tasks` ya encontrada.
+            out.push(rel);
+            continue;
+        }
+        collect_tasks_dirs(base, &entry.path(), depth + 1, out, visited);
+    }
 }
 
 /// Crea (o sobrescribe, solo con `overwrite = true`) `project.md` en la carpeta
@@ -858,6 +923,20 @@ mod tests {
         assert_eq!(info.dir_name, "Mi Proyecto");
         assert!(info.project_md_exists);
         assert!(info.tasks_dir_exists);
+        assert_eq!(info.tasks_dirs, vec!["tasks".to_string()]);
+    }
+
+    #[test]
+    fn inspect_project_dir_detects_nested_tasks_dirs_and_ignores_heavy_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let project_dir = dir.path().join("kartadocs");
+        fs::create_dir_all(project_dir.join("docs").join("tasks")).unwrap();
+        fs::create_dir_all(project_dir.join(".git").join("tasks")).unwrap();
+        fs::create_dir_all(project_dir.join("node_modules").join("tasks")).unwrap();
+
+        let info = inspect_project_dir_impl(project_dir.to_str().unwrap()).unwrap();
+        assert!(!info.tasks_dir_exists);
+        assert_eq!(info.tasks_dirs, vec!["docs/tasks".to_string()]);
     }
 
     #[test]

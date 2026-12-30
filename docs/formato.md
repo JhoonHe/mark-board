@@ -53,8 +53,9 @@ MisProyectos/
 - **Reglas de escaneo**:
   - Solo se consideran subcarpetas directas de `rootDir` (se excluye `_plantillas` y carpetas que empiezan por `.`).
   - Una subcarpeta es un proyecto **solo si** contiene `<dirName>/project.md`.
-  - Si `<dirName>/tasks/` no existe todavía, el proyecto se lista igualmente con 0 tareas.
+  - Si `<dirName>/tasks/` no existe todavía, el escaneo la crea vacía y el proyecto se lista con 0 tareas.
   - Se leen únicamente archivos `.md` directamente dentro de `<dirName>/tasks/` (no recursivo en MVP).
+  - **Migración automática desde `docs/tasks/`**: al escanear un proyecto, los `.md` de `<dirName>/docs/tasks/` que tengan forma de tarea se mueven a `<dirName>/tasks/` adaptando los campos legados `title` → `titulo`, `status` → `estado` (`todo`→`pendiente`, `doing`/`in_progress`→`en_curso`, `review`/`in_review`→`en_revision`, `done`→`hecha`) y `priority` → `prioridad` (`high`→`alta`, `medium`→`media`, `low`→`baja`). Se preservan campos desconocidos, comentarios inline, EOL, BOM y cuerpo, y se re-valida con `serde-saphyr` antes de mover. Los archivos que no son tareas (README, sin frontmatter) se dejan intactos y no se sobrescriben tareas existentes con el mismo nombre.
 - **Nota**: en el repositorio del propio MarkBoard, `docs/tasks/` se usa para el desarrollo interno de MarkBoard y **no** es la carpeta `tasks/` de los proyectos gestionados.
 
 ---

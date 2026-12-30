@@ -1235,7 +1235,7 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('crea project.md desde la ayuda, reescanea el workspace y muestra toast de confirmación', async () => {
+  it('crea project.md desde la ayuda, reescanea, selecciona el proyecto y abre Nueva tarea', async () => {
     const createdProject = makeProject({
       id: 'nuevo',
       nombre: 'Nuevo Proyecto',
@@ -1245,11 +1245,19 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
       makeConfig({ rootDir: ROOT, uiPrefs: { selectedProjectId: null, theme: 'system' } }),
     );
     ipc.scanWorkspace.mockResolvedValueOnce([]).mockResolvedValueOnce([createdProject]);
+    ipc.updateUiPrefs.mockResolvedValue(
+      makeConfig({
+        rootDir: ROOT,
+        uiPrefs: { selectedProjectId: 'nuevo', theme: 'system' },
+      }),
+    );
+    ipc.getProjectTasks.mockResolvedValue(makeTasksResult([], [], createdProject));
     ipc.pickRootDirectory.mockResolvedValue(`${ROOT}\\nuevo`);
     ipc.inspectProjectDir.mockResolvedValue({
       dirName: 'nuevo',
       projectMdExists: false,
       tasksDirExists: false,
+      tasksDirs: [],
     });
     ipc.createProjectMd.mockResolvedValue({
       dirPath: `${ROOT}\\nuevo`,
@@ -1297,10 +1305,39 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
       overwrite: false,
     });
     expect(ipc.scanWorkspace).toHaveBeenCalledTimes(2);
-    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
-    expect(fixture.nativeElement.textContent).toContain('project.md creado para «Nuevo Proyecto»');
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain(
+      'Proyecto «Nuevo Proyecto» creado. Crea su primera tarea.',
+    );
+    expect(fixture.nativeElement.textContent).toContain('Crear tarea');
     expect(fixture.nativeElement.querySelector('app-project-list')?.textContent).toContain(
       'Nuevo Proyecto',
+    );
+  });
+
+  it('abre el asistente de nuevo proyecto desde el botón visible del sidebar', async () => {
+    ipc.getAppConfig.mockResolvedValue(makeConfig());
+    ipc.scanWorkspace.mockResolvedValue([]);
+    ipc.pickRootDirectory.mockResolvedValue(null);
+
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    const newProjectButton = fixture.nativeElement.querySelector(
+      'aside button[aria-label="Nuevo proyecto (crear project.md)"]',
+    ) as HTMLButtonElement | null;
+    expect(newProjectButton).not.toBeNull();
+
+    newProjectButton!.click();
+    await flushAsync();
+    fixture.detectChanges();
+    await flushAsync();
+    fixture.detectChanges();
+
+    expect(ipc.pickRootDirectory).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Estructura de carpetas',
     );
   });
 

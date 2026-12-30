@@ -215,7 +215,11 @@ pub struct RemoveTaskCommentInput {
 pub struct ProjectDirInfo {
     pub dir_name: String,
     pub project_md_exists: bool,
+    /// `true` solo si existe `<carpeta>/tasks/` en la raíz (carpeta que escanea MarkBoard).
     pub tasks_dir_exists: bool,
+    /// Carpetas llamadas `tasks` encontradas en la raíz o en subcarpetas, con
+    /// rutas relativas normalizadas con `/` (ej. `tasks`, `docs/tasks`).
+    pub tasks_dirs: Vec<String>,
 }
 
 /// Entrada para crear `project.md` en una carpeta elegida por el usuario.

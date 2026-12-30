@@ -165,6 +165,7 @@ describe('HelpModalComponent', () => {
       dirName: 'nuevo-proyecto',
       projectMdExists: false,
       tasksDirExists: false,
+      tasksDirs: [],
     });
     ipc.createProjectMd.mockResolvedValue({
       dirPath: 'C:\\MisProyectos\\nuevo-proyecto',
@@ -230,6 +231,7 @@ describe('HelpModalComponent', () => {
       dirName: 'existente',
       projectMdExists: true,
       tasksDirExists: true,
+      tasksDirs: ['tasks'],
     });
     ipc.createProjectMd.mockResolvedValue({
       dirPath: 'C:\\MisProyectos\\existente',
@@ -265,5 +267,52 @@ describe('HelpModalComponent', () => {
     expect(ipc.createProjectMd).toHaveBeenCalledWith(
       expect.objectContaining({ overwrite: true }),
     );
+  });
+
+  it('avisa que docs/tasks se migrará automáticamente a tasks/ al escanear', async () => {
+    ipc.pickRootDirectory.mockResolvedValue('C:\\MisProyectos\\kartadocs');
+    ipc.inspectProjectDir.mockResolvedValue({
+      dirName: 'kartadocs',
+      projectMdExists: false,
+      tasksDirExists: false,
+      tasksDirs: ['docs/tasks'],
+    });
+
+    findButton(fixture.nativeElement, 'Crear project.md').click();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('docs/tasks');
+    expect(text).toContain('se moverán automáticamente');
+    expect(text).toContain('README.md');
+    expect(
+      (fixture.nativeElement.querySelector('input[name="createTasksDir"]') as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+  });
+
+  it('indica que tasks/ no existe y se creará en la raíz', async () => {
+    ipc.pickRootDirectory.mockResolvedValue('C:\\MisProyectos\\vacio');
+    ipc.inspectProjectDir.mockResolvedValue({
+      dirName: 'vacio',
+      projectMdExists: false,
+      tasksDirExists: false,
+      tasksDirs: [],
+    });
+
+    findButton(fixture.nativeElement, 'Crear project.md').click();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+    await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'No hay carpeta',
+    );
+    expect(fixture.nativeElement.textContent).toContain('Se creará');
+    expect(fixture.nativeElement.textContent).toContain('automáticamente');
   });
 });

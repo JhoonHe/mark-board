@@ -84,6 +84,7 @@ export interface ProjectDirInfo {
   dirName: string;
   projectMdExists: boolean;
   tasksDirExists: boolean;
+  tasksDirs: string[];
 }
 
 /** Entrada para crear (o sobrescribir con confirmación) `project.md`. */

@@ -296,6 +296,19 @@ function readStoredTheme(): Theme {
               </button>
             </div>
           </div>
+          <div class="shrink-0 px-3 pt-2">
+            <button
+              type="button"
+              class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-default disabled:opacity-50"
+              title="Crear project.md en una carpeta (nuevo proyecto)"
+              aria-label="Nuevo proyecto (crear project.md)"
+              [disabled]="loading()"
+              (click)="openNewProject()"
+            >
+              <app-icon name="plus" [size]="13" />
+              <span>Nuevo proyecto</span>
+            </button>
+          </div>
           <app-project-list class="block min-h-0 flex-1" />
           <footer
             class="flex shrink-0 items-center gap-2 border-t border-neutral-200 px-3 py-2 dark:border-night-border"
@@ -367,6 +380,26 @@ function readStoredTheme(): Theme {
                 proyecto. Crea una subcarpeta con su
                 <code class="rounded bg-neutral-100 px-1 dark:bg-night-card dark:text-night-text">project.md</code> y pulsa «Reescanear».
               </p>
+              <div class="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  [disabled]="loading()"
+                  (click)="openNewProject()"
+                >
+                  <app-icon name="plus" [size]="14" />
+                  Nuevo proyecto
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:border-night-card-border dark:bg-night-card dark:text-night-text dark:hover:bg-night-card-hover"
+                  [disabled]="loading()"
+                  (click)="chooseRootDir()"
+                >
+                  <app-icon name="folder-open" [size]="14" />
+                  Elegir carpeta
+                </button>
+              </div>
             </div>
           } @else {
             <app-kanban-board
@@ -400,6 +433,7 @@ function readStoredTheme(): Theme {
 
       @if (helpOpen()) {
         <app-help-modal
+          [autoStartCreate]="helpStartCreate()"
           (close)="closeHelp()"
           (copyExample)="copyTaskExample($event)"
           (copyProjectExample)="copyProjectExample($event)"
@@ -494,6 +528,8 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly commentsTaskId = signal<string | null>(null);
   /** `true` mientras el modal de ayuda está abierto. */
   readonly helpOpen = signal(false);
+  /** `true` si el modal de ayuda debe iniciar directamente «Crear project.md». */
+  readonly helpStartCreate = signal(false);
   /** Toast flotante inferior para feedback rápido (copiar prompt/ruta). */
   readonly toast = signal<ToastState | null>(null);
   /** ID de la tarjeta que muestra el check temporal de prompt copiado. */
@@ -616,11 +652,22 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   openHelp(): void {
+    this.helpStartCreate.set(false);
+    this.helpOpen.set(true);
+  }
+
+  /** Abre el asistente y lanza directamente la elección de carpeta para `project.md`. */
+  openNewProject(): void {
+    if (this.loading()) {
+      return;
+    }
+    this.helpStartCreate.set(true);
     this.helpOpen.set(true);
   }
 
   closeHelp(): void {
     this.helpOpen.set(false);
+    this.helpStartCreate.set(false);
   }
 
   async copyTaskExample(markdown: string): Promise<void> {
@@ -651,7 +698,22 @@ export class AppComponent implements OnInit, OnDestroy {
       this.showToast(`project.md creado, pero falló el reescaneo: ${reason}`, 'error');
       return;
     }
-    this.showToast(`project.md creado para «${result.nombre}»`, 'success');
+    const created = this.store.projects().find((p) => p.dirName === result.dirName);
+    if (created === undefined) {
+      this.showToast(
+        `project.md creado para «${result.nombre}», pero la carpeta no está dentro de la raíz configurada; no aparecerá en la lista.`,
+        'error',
+      );
+      return;
+    }
+    await this.store.selectProject(created.id);
+    if (this.store.error() !== null) {
+      const reason = this.store.error()?.message ?? 'error desconocido';
+      this.showToast(`Proyecto creado, pero falló la carga de tareas: ${reason}`, 'error');
+      return;
+    }
+    this.showToast(`Proyecto «${result.nombre}» creado. Crea su primera tarea.`, 'success');
+    this.newTask();
   }
 
   onActiveTemplateChange(event: Event): void {

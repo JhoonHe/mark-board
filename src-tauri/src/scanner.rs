@@ -13,6 +13,7 @@ use std::path::Path;
 
 use crate::error::AppError;
 use crate::frontmatter::{parse_project_file, parse_task_file};
+use crate::fs_utils::{self, split_bom_and_detect_eol, split_frontmatter};
 use crate::models::{ProjectSummary, TaskCounts, TaskErrorItem, TaskItem, TaskPriority, TaskStatus};
 
 /// Índice completo del workspace reconstruido desde disco.
@@ -121,6 +122,10 @@ fn scan_project(project_dir: &Path, dir_name: &str) -> Result<ProjectIndex, AppE
     })?;
     let parsed = parse_project_file(&project_bytes, dir_name);
 
+    // Garantiza `tasks/` y migra automáticamente tareas legadas de `docs/tasks/`
+    // antes de leer las tareas del proyecto.
+    ensure_tasks_and_migrate_legacy(project_dir);
+
     let mut tasks = Vec::new();
     let mut errors = Vec::new();
 
@@ -209,6 +214,216 @@ fn scan_project(project_dir: &Path, dir_name: &str) -> Result<ProjectIndex, AppE
         errors,
         project_file_error: parsed.project_file_error,
         task_counts,
+    })
+}
+
+/// Asegura `<proyecto>/tasks/` y migra automáticamente las tareas encontradas
+/// en `<proyecto>/docs/tasks/*.md` a `tasks/`, adaptando los campos legados
+/// (`title`, `status`, `priority`) al esquema MarkBoard. Mejor esfuerzo: los
+/// archivos que no son tareas o que ya colisionan se dejan intactos.
+fn ensure_tasks_and_migrate_legacy(project_dir: &Path) {
+    let tasks_dir = project_dir.join("tasks");
+    if fs::create_dir_all(&tasks_dir).is_err() {
+        return;
+    }
+
+    let docs_tasks = project_dir.join("docs").join("tasks");
+    if !docs_tasks.is_dir() {
+        return;
+    }
+    let Ok(read_dir) = fs::read_dir(&docs_tasks) else {
+        return;
+    };
+    let mut entries: Vec<_> = read_dir.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+
+    for entry in entries {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+        let Some(file_name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if !file_name.to_ascii_lowercase().ends_with(".md") {
+            continue;
+        }
+        let source = entry.path();
+        let Ok(bytes) = fs::read(&source) else {
+            continue;
+        };
+        let Some(converted) = convert_legacy_task(&bytes, &file_name) else {
+            continue;
+        };
+        let dest = tasks_dir.join(&file_name);
+        if dest.exists() {
+            // Nunca sobrescribir una tarea existente en `tasks/`.
+            continue;
+        }
+        if fs_utils::atomic_write_bytes(&dest, &converted).is_err() {
+            continue;
+        }
+        if fs::remove_file(&source).is_err() {
+            // Rollback si no se pudo completar el movimiento.
+            let _ = fs::remove_file(&dest);
+        }
+    }
+}
+
+/// Convierte el frontmatter de una tarea legada (formato KartaDocs:
+/// `title`/`status`/`priority`) al esquema MarkBoard preservando el resto de
+/// líneas, campos desconocidos, comentarios inline, EOL, BOM y cuerpo.
+/// Devuelve `None` si el archivo no es una tarea o no pasa la validación real.
+fn convert_legacy_task(bytes: &[u8], file_name: &str) -> Option<Vec<u8>> {
+    let (has_bom, _eol, text) = split_bom_and_detect_eol(bytes).ok()?;
+    let parts = split_frontmatter(text).ok()?;
+
+    let mut has_id = false;
+    let mut has_titulo = false;
+    let mut has_estado = false;
+    let mut new_lines = Vec::with_capacity(parts.frontmatter_lines.len());
+
+    for line in &parts.frontmatter_lines {
+        let (line_no_eol, eol) = split_line_eol(line);
+        let Some((colon_idx, key)) = top_level_key(line_no_eol) else {
+            new_lines.push((*line).to_string());
+            continue;
+        };
+        let rest = &line_no_eol[colon_idx + 1..];
+        match key {
+            "id" => {
+                has_id = true;
+                new_lines.push((*line).to_string());
+            }
+            "titulo" => {
+                has_titulo = true;
+                new_lines.push((*line).to_string());
+            }
+            "title" => {
+                has_titulo = true;
+                new_lines.push(format!("titulo:{rest}{eol}"));
+            }
+            "estado" => {
+                has_estado = true;
+                new_lines.push((*line).to_string());
+            }
+            "status" => {
+                has_estado = true;
+                let mapped = map_status_value(rest)?;
+                new_lines.push(format!("estado:{mapped}{eol}"));
+            }
+            "priority" => {
+                let mapped = map_priority_value(rest)?;
+                new_lines.push(format!("prioridad:{mapped}{eol}"));
+            }
+            _ => new_lines.push((*line).to_string()),
+        }
+    }
+
+    if !(has_id && has_titulo && has_estado) {
+        return None;
+    }
+
+    let mut out = Vec::new();
+    if has_bom {
+        out.extend_from_slice(&fs_utils::UTF8_BOM);
+    }
+    out.extend_from_slice(parts.open_delim.as_bytes());
+    for line in &new_lines {
+        out.extend_from_slice(line.as_bytes());
+    }
+    out.extend_from_slice(parts.close_delim.as_bytes());
+    out.extend_from_slice(parts.body.as_bytes());
+
+    // Re-parseo obligatorio con el parser real antes de mover el archivo.
+    let ruta = format!("tasks/{file_name}");
+    parse_task_file(&out, &ruta, file_name).ok()?;
+    Some(out)
+}
+
+fn split_line_eol(line: &str) -> (&str, &str) {
+    if let Some(rest) = line.strip_suffix("\r\n") {
+        (rest, "\r\n")
+    } else if let Some(rest) = line.strip_suffix('\n') {
+        (rest, "\n")
+    } else {
+        (line, "")
+    }
+}
+
+fn top_level_key(line: &str) -> Option<(usize, &str)> {
+    if line.is_empty() || line.starts_with([' ', '\t', '#', '-']) {
+        return None;
+    }
+    let colon = line.find(':')?;
+    let key = line[..colon].trim();
+    if key.is_empty() {
+        return None;
+    }
+    Some((colon, key))
+}
+
+/// Separa el comentario inline (`#` fuera de comillas y precedido de espacio).
+fn split_inline_comment(s: &str) -> (&str, &str) {
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut prev_ws = true;
+    for (idx, ch) in s.char_indices() {
+        if escaped {
+            escaped = false;
+            prev_ws = ch.is_whitespace();
+            continue;
+        }
+        match quote {
+            Some(q) => {
+                if q == '"' && ch == '\\' {
+                    escaped = true;
+                } else if ch == q {
+                    quote = None;
+                }
+            }
+            None => {
+                if ch == '"' || ch == '\'' {
+                    quote = Some(ch);
+                } else if ch == '#' && prev_ws {
+                    return (&s[..idx], &s[idx..]);
+                }
+            }
+        }
+        prev_ws = ch.is_whitespace();
+    }
+    (s, "")
+}
+
+fn map_value_with(rest: &str, mapper: fn(&str) -> Option<&'static str>) -> Option<String> {
+    let (value_part, comment) = split_inline_comment(rest);
+    let trimmed = value_part.trim();
+    let lead_len = value_part.len() - value_part.trim_start().len();
+    let lead = &value_part[..lead_len];
+    let trailing = &value_part[lead_len + trimmed.len()..];
+    let token = trimmed.trim_matches(['"', '\'']);
+    let mapped = mapper(token)?;
+    Some(format!("{lead}{mapped}{trailing}{comment}"))
+}
+
+fn map_status_value(rest: &str) -> Option<String> {
+    map_value_with(rest, |v| match v.to_ascii_lowercase().as_str() {
+        "todo" | "pending" | "pendiente" => Some("pendiente"),
+        "doing" | "in_progress" | "in-progress" | "en_curso" => Some("en_curso"),
+        "review" | "in_review" | "in-review" | "en_revision" => Some("en_revision"),
+        "done" | "completed" | "hecha" => Some("hecha"),
+        _ => None,
+    })
+}
+
+fn map_priority_value(rest: &str) -> Option<String> {
+    map_value_with(rest, |v| match v.to_ascii_lowercase().as_str() {
+        "high" | "alta" => Some("alta"),
+        "medium" | "media" => Some("media"),
+        "low" | "baja" => Some("baja"),
+        _ => None,
     })
 }
 
@@ -452,5 +667,66 @@ mod tests {
         let task = &index.projects[0].tasks[0];
         assert_eq!(task.prioridad, TaskPriority::Media);
         assert_eq!(task.estado, TaskStatus::Hecha);
+    }
+
+    #[test]
+    fn scan_creates_tasks_dir_when_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "p/project.md", "---\nnombre: P\n---\n");
+
+        let index = scan_workspace(dir.path()).unwrap();
+        assert_eq!(index.projects.len(), 1);
+        assert!(dir.path().join("p").join("tasks").is_dir());
+    }
+
+    #[test]
+    fn scan_migrates_legacy_docs_tasks_and_preserves_extra_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "p/project.md", "---\nnombre: P\n---\n");
+        let legacy = "---\nid: F1-01\ntitle: Inicializar proyecto\nphase: 1-nucleo\nstatus: todo\npriority: high\ndepends_on: []\ntags: [scaffold, tauri]\n---\n\n## Objetivo\nBody intacto.\n";
+        write(dir.path(), "p/docs/tasks/F1-01-scaffold.md", legacy);
+        write(dir.path(), "p/docs/tasks/README.md", "# Tareas\n\nSin frontmatter.\n");
+
+        let index = scan_workspace(dir.path()).unwrap();
+        let project = &index.projects[0];
+        assert_eq!(project.tasks.len(), 1);
+        assert_eq!(project.errors.len(), 0);
+        let task = &project.tasks[0];
+        assert_eq!(task.id, "F1-01");
+        assert_eq!(task.titulo, "Inicializar proyecto");
+        assert_eq!(task.estado, TaskStatus::Pendiente);
+        assert_eq!(task.prioridad, TaskPriority::Alta);
+        assert_eq!(task.ruta, "tasks/F1-01-scaffold.md");
+
+        assert!(dir.path().join("p/tasks/F1-01-scaffold.md").is_file());
+        assert!(!dir.path().join("p/docs/tasks/F1-01-scaffold.md").exists());
+        assert!(dir.path().join("p/docs/tasks/README.md").is_file());
+
+        let migrated = fs::read_to_string(dir.path().join("p/tasks/F1-01-scaffold.md")).unwrap();
+        assert!(migrated.contains("titulo: Inicializar proyecto\n"));
+        assert!(migrated.contains("estado: pendiente\n"));
+        assert!(migrated.contains("prioridad: alta\n"));
+        assert!(migrated.contains("phase: 1-nucleo\n"));
+        assert!(migrated.contains("depends_on: []\n"));
+        assert!(migrated.contains("tags: [scaffold, tauri]\n"));
+        assert!(migrated.ends_with("## Objetivo\nBody intacto.\n"));
+    }
+
+    #[test]
+    fn scan_migrates_non_task_docs_untouched_and_skips_collisions() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "p/project.md", "---\n---\n");
+        // Ya existe una tarea con el mismo nombre en tasks/: no se sobrescribe.
+        write(dir.path(), "p/tasks/A.md", &task_file("T-001", "pendiente", "media"));
+        let legacy = "---\nid: F1-01\ntitle: Vieja\nstatus: done\npriority: low\n---\nbody\n";
+        write(dir.path(), "p/docs/tasks/A.md", legacy);
+        // Un .md sin frontmatter no es tarea: permanece en docs/tasks.
+        write(dir.path(), "p/docs/tasks/notas.md", "solo notas\n");
+
+        let index = scan_workspace(dir.path()).unwrap();
+        assert_eq!(index.projects[0].tasks.len(), 1);
+        assert_eq!(index.projects[0].tasks[0].id, "T-001");
+        assert!(dir.path().join("p/docs/tasks/A.md").is_file());
+        assert!(dir.path().join("p/docs/tasks/notas.md").is_file());
     }
 }

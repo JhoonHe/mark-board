@@ -6,8 +6,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   HostListener,
+  OnInit,
   computed,
   inject,
+  input,
   output,
   signal,
 } from '@angular/core';
@@ -21,7 +23,7 @@ export const HELP_FOLDER_STRUCTURE = `Desktop/Proyectos/              # carpeta 
 │   └── ejemplo.md
 └── <nombre-proyecto>/
     ├── project.md              # obligatorio para detectar el proyecto
-    └── tasks/
+    └── tasks/                  # carpeta de tareas (docs/tasks se migra aquí)
         └── T-001-ejemplo.md    # una tarea por archivo .md`;
 
 export const HELP_PROJECT_EXAMPLE = `---
@@ -57,6 +59,7 @@ interface ProjectFormState {
   dirName: string;
   projectMdExists: boolean;
   tasksDirExists: boolean;
+  tasksDirs: string[];
   nombre: string;
   descripcion: string;
   creado: string;
@@ -113,7 +116,13 @@ interface ProjectFormState {
               <code class="rounded bg-neutral-100 px-1 dark:bg-night-card dark:text-night-text">Desktop/Proyectos</code>).
               Cada subcarpeta con
               <code class="rounded bg-neutral-100 px-1 dark:bg-night-card dark:text-night-text">project.md</code>
-              se detecta como proyecto; las plantillas viven en la raíz.
+              se detecta como proyecto; las plantillas viven en la raíz. MarkBoard
+              escanea <code class="rounded bg-neutral-100 px-1 dark:bg-night-card dark:text-night-text">tasks/</code>
+              en la raíz del proyecto y crea la carpeta vacía si no existe. Si encuentra tareas
+              en <code class="rounded bg-neutral-100 px-1 dark:bg-night-card dark:text-night-text">docs/tasks/</code>,
+              las mueve automáticamente a <code class="rounded bg-neutral-100 px-1 dark:bg-night-card dark:text-night-text">tasks/</code>
+              al escanear y adapta su frontmatter (<code class="font-mono">title</code>,
+              <code class="font-mono">status</code>, <code class="font-mono">priority</code>) al formato MarkBoard.
             </p>
             <pre
               class="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs leading-5 text-neutral-800 dark:border-night-card-border dark:bg-night-base dark:text-night-text"
@@ -260,6 +269,43 @@ interface ProjectFormState {
                   </div>
                 }
 
+                @if (form.tasksDirExists) {
+                  <p
+                    class="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs leading-5 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+                  >
+                    Carpeta <code class="font-mono">tasks/</code> detectada en la raíz del proyecto.
+                  </p>
+                } @else if (nestedTasksDirs(form).length > 0) {
+                  <div
+                    class="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
+                    role="alert"
+                  >
+                    <span class="flex items-start gap-2">
+                      <app-icon name="alert-triangle" [size]="14" class="mt-0.5" />
+                      <span>
+                        Se encontró
+                        <code class="font-mono">{{ nestedTasksDirs(form).join(', ') }}</code>
+                        dentro del proyecto. Al escanear, sus tareas se moverán automáticamente
+                        a <code class="font-mono">tasks/</code> en la raíz y se adaptará su
+                        frontmatter. Los archivos que no sean tareas (como
+                        <code class="font-mono">README.md</code>) se quedan donde están.
+                      </span>
+                    </span>
+                    <span>
+                      Se creará <code class="font-mono">tasks/</code> en la raíz para que puedas
+                      crear tareas desde MarkBoard.
+                    </span>
+                  </div>
+                } @else {
+                  <p
+                    class="rounded-md border border-neutral-200 bg-white px-3 py-2 text-xs leading-5 text-neutral-600 dark:border-night-card-border dark:bg-night-base dark:text-night-muted"
+                  >
+                    No hay carpeta <code class="font-mono">tasks/</code>. Se creará
+                    automáticamente en la raíz para que puedas crear la primera tarea desde
+                    MarkBoard.
+                  </p>
+                }
+
                 <div class="grid gap-2.5 sm:grid-cols-2">
                   <label class="flex flex-col gap-1">
                     <span class="text-xs font-medium text-neutral-700 dark:text-night-text">
@@ -318,7 +364,7 @@ interface ProjectFormState {
                     [checked]="form.createTasksDir"
                     (change)="onCreateTasksDirChange($event)"
                   />
-                  <span>Crear carpeta tasks/</span>
+                  <span>Crear carpeta tasks/ en la raíz</span>
                   @if (form.tasksDirExists) {
                     <span class="text-neutral-400 dark:text-night-muted">(ya existe)</span>
                   }
@@ -421,8 +467,11 @@ interface ProjectFormState {
     </div>
   `,
 })
-export class HelpModalComponent {
+export class HelpModalComponent implements OnInit {
   private readonly ipc = inject(MarkboardIpcService);
+
+  /** Al abrirse desde el botón «Nuevo proyecto», arranca directamente el selector de carpeta. */
+  readonly autoStartCreate = input<boolean>(false);
 
   readonly close = output<void>();
   readonly copyExample = output<string>();
@@ -460,6 +509,12 @@ export class HelpModalComponent {
     { value: 'baja', label: 'Baja' },
   ] as const;
 
+  ngOnInit(): void {
+    if (this.autoStartCreate()) {
+      void this.onStartCreateProject();
+    }
+  }
+
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.close.emit();
@@ -494,6 +549,7 @@ export class HelpModalComponent {
         dirName: info.dirName,
         projectMdExists: info.projectMdExists,
         tasksDirExists: info.tasksDirExists,
+        tasksDirs: Array.isArray(info.tasksDirs) ? info.tasksDirs : [],
         nombre: info.dirName,
         descripcion: '',
         creado: '',
@@ -575,6 +631,10 @@ export class HelpModalComponent {
     } finally {
       this.submitting.set(false);
     }
+  }
+
+  nestedTasksDirs(form: ProjectFormState): string[] {
+    return form.tasksDirs.filter((dir) => dir !== 'tasks');
   }
 
   private patchForm(patch: Partial<ProjectFormState>): void {
