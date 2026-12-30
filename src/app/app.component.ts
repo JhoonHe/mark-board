@@ -13,7 +13,9 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
+import { isTauri } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 
 import { MarkboardIpcService } from './core/ipc/markboard-ipc.service';
 import type {
@@ -47,12 +49,63 @@ type Theme = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'markboard-theme';
 const SIDEBAR_STORAGE_KEY = 'markboard-sidebar-open';
+const ZOOM_STORAGE_KEY = 'markboard_zoom_level';
+const ZOOM_MIN = 0.7;
+const ZOOM_MAX = 1.5;
+const ZOOM_STEP = 0.1;
+const ZOOM_DEFAULT = 1;
+const ZOOM_FEEDBACK_MS = 1200;
 const COPIED_HIGHLIGHT_MS = 1500;
 const TOAST_SUCCESS_MS = 2600;
 const TOAST_ERROR_MS = 4500;
 const RESCAN_MIN_MS = 400;
 const RESCAN_FEEDBACK_MS = 2000;
 const RESCAN_FADE_MS = 300;
+
+type ZoomAction = 'in' | 'out' | 'reset';
+
+function normalizeZoom(value: number): number {
+  if (!Number.isFinite(value)) {
+    return ZOOM_DEFAULT;
+  }
+  const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value));
+  return Math.round(clamped * 10) / 10;
+}
+
+function readStoredZoom(): number {
+  try {
+    const stored = localStorage.getItem(ZOOM_STORAGE_KEY);
+    if (stored !== null) {
+      const parsed = Number(stored);
+      if (Number.isFinite(parsed)) {
+        return normalizeZoom(parsed);
+      }
+    }
+  } catch {
+    // Si localStorage no está disponible, se usa el zoom por defecto.
+  }
+  return ZOOM_DEFAULT;
+}
+
+function resolveZoomAction(event: KeyboardEvent): ZoomAction | null {
+  if (event.key === '0' || event.code === 'Numpad0') {
+    return 'reset';
+  }
+  if (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd') {
+    return 'in';
+  }
+  if (event.key === '-' || event.key === '_' || event.code === 'NumpadSubtract') {
+    return 'out';
+  }
+  return null;
+}
+
+function isTauriRuntime(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  return isTauri() || '__TAURI_INTERNALS__' in window;
+}
 
 function readStoredTheme(): Theme {
   try {
@@ -229,7 +282,48 @@ function readStoredSidebarOpen(): boolean {
           </div>
         </div>
 
-        <div class="ml-auto flex shrink-0 items-center justify-end gap-1.5">
+        <div class="ml-auto flex shrink-0 items-center justify-end gap-2">
+          <div
+            class="flex h-8 items-center text-neutral-500 dark:text-night-muted"
+            role="group"
+            aria-label="Controles de zoom"
+          >
+            <button
+              type="button"
+              class="inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent dark:hover:bg-night-card-hover dark:hover:text-night-text"
+              title="Alejar zoom (Ctrl+-)"
+              aria-label="Alejar zoom"
+              [disabled]="zoom() <= zoomMin"
+              (click)="zoomOut()"
+            >
+              <app-icon name="minus" [size]="12" />
+            </button>
+            <button
+              type="button"
+              class="inline-flex h-7 min-w-12 items-center justify-center rounded-md px-1.5 text-xs font-medium tabular-nums text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-800 dark:text-night-muted dark:hover:bg-night-card-hover dark:hover:text-night-text"
+              title="Restablecer zoom a 100% (Ctrl+0)"
+              aria-label="Restablecer zoom al 100%"
+              (click)="resetZoom()"
+            >
+              {{ zoomPercent() }}%
+            </button>
+            <button
+              type="button"
+              class="inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent dark:hover:bg-night-card-hover dark:hover:text-night-text"
+              title="Acercar zoom (Ctrl+=)"
+              aria-label="Acercar zoom"
+              [disabled]="zoom() >= zoomMax"
+              (click)="zoomIn()"
+            >
+              <app-icon name="plus" [size]="12" />
+            </button>
+          </div>
+
+          <span
+            class="h-5 w-px shrink-0 bg-neutral-200 dark:bg-night-border"
+            aria-hidden="true"
+          ></span>
+
           <label
             class="flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2 text-xs text-neutral-500 dark:border-night-card-border dark:bg-night-card dark:text-night-muted"
             [title]="activeTemplateTitle()"
@@ -507,6 +601,17 @@ function readStoredSidebarOpen(): boolean {
           <span class="truncate">{{ t.message }}</span>
         </div>
       }
+
+      @if (zoomFeedback(); as percent) {
+        <div
+          class="pointer-events-none fixed bottom-4 right-4 z-[80] rounded-lg border border-neutral-200 bg-white/95 px-2.5 py-1 text-xs font-semibold text-neutral-700 shadow-lg backdrop-blur dark:border-night-card-border dark:bg-night-card dark:text-night-text"
+          [style.bottom.px]="toast() !== null ? 64 : null"
+          role="status"
+          aria-live="polite"
+        >
+          {{ percent }}%
+        </div>
+      }
     </div>
   `,
 })
@@ -590,19 +695,39 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly theme = signal<Theme>(readStoredTheme());
   /** Visibilidad de la barra lateral de proyectos (persistida en localStorage). */
   readonly sidebarOpen = signal<boolean>(readStoredSidebarOpen());
+  /** Nivel de zoom global de la interfaz (persistido en localStorage). */
+  readonly zoom = signal<number>(readStoredZoom());
+  readonly zoomMin = ZOOM_MIN;
+  readonly zoomMax = ZOOM_MAX;
+  readonly zoomPercent = computed(() => Math.round(this.zoom() * 100));
+  /** Porcentaje mostrado brevemente tras cambiar el zoom; `null` oculto. */
+  readonly zoomFeedback = signal<number | null>(null);
 
   private readonly unlisteners: UnlistenFn[] = [];
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
   private rescanFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   private rescanFadeTimer: ReturnType<typeof setTimeout> | null = null;
+  private zoomFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
+
+  private readonly onDocumentWheel = (event: WheelEvent): void => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.deltaY === 0) {
+      return;
+    }
+    event.preventDefault();
+    this.setZoom(this.zoom() + (event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP));
+  };
 
   constructor() {
     this.applyTheme(this.theme());
+    this.applyZoom(this.zoom());
   }
 
   ngOnInit(): void {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('wheel', this.onDocumentWheel, { passive: false });
+    }
     void this.store.init();
     void this.promptsStore.loadTemplates();
     this.registerListener(() =>
@@ -619,9 +744,16 @@ export class AppComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('wheel', this.onDocumentWheel);
+    }
     this.clearToastTimer();
     this.clearCopiedTimer();
     this.clearRescanFeedbackTimers();
+    this.clearZoomFeedbackTimer();
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.zoom = '';
+    }
     for (const unlisten of this.unlisteners.splice(0)) {
       this.callUnlisten(unlisten);
     }
@@ -854,16 +986,91 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) {
       return;
     }
-    if (event.key.toLowerCase() !== 'b') {
+    if (event.key.toLowerCase() === 'b') {
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName.toLowerCase();
+      if (tagName === 'input' || tagName === 'textarea' || target?.isContentEditable) {
+        return;
+      }
+      event.preventDefault();
+      this.toggleSidebar();
       return;
     }
-    const target = event.target as HTMLElement | null;
-    const tagName = target?.tagName.toLowerCase();
-    if (tagName === 'input' || tagName === 'textarea' || target?.isContentEditable) {
+    const zoomAction = resolveZoomAction(event);
+    if (zoomAction === null) {
       return;
     }
     event.preventDefault();
-    this.toggleSidebar();
+    if (zoomAction === 'in') {
+      this.zoomIn();
+    } else if (zoomAction === 'out') {
+      this.zoomOut();
+    } else {
+      this.resetZoom();
+    }
+  }
+
+  zoomIn(): void {
+    this.setZoom(this.zoom() + ZOOM_STEP);
+  }
+
+  zoomOut(): void {
+    this.setZoom(this.zoom() - ZOOM_STEP);
+  }
+
+  resetZoom(): void {
+    this.setZoom(ZOOM_DEFAULT);
+  }
+
+  private setZoom(next: number): void {
+    const normalized = normalizeZoom(next);
+    if (normalized === this.zoom()) {
+      return;
+    }
+    this.zoom.set(normalized);
+    this.applyZoom(normalized);
+    try {
+      localStorage.setItem(ZOOM_STORAGE_KEY, String(normalized));
+    } catch {
+      // Si localStorage no está disponible, el zoom sigue activo en memoria.
+    }
+    this.showZoomFeedback(normalized);
+  }
+
+  private applyZoom(level: number): void {
+    if (isTauriRuntime()) {
+      void getCurrentWebview()
+        .setZoom(level)
+        .catch(() => {
+          this.applyDomZoom(level);
+        });
+      return;
+    }
+    this.applyDomZoom(level);
+  }
+
+  private applyDomZoom(level: number): void {
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.zoom = String(level);
+    }
+  }
+
+  private showZoomFeedback(level: number): void {
+    this.clearZoomFeedbackTimer();
+    this.zoomFeedback.set(Math.round(level * 100));
+    this.zoomFeedbackTimer = setTimeout(() => {
+      this.zoomFeedbackTimer = null;
+      if (!this.destroyed) {
+        this.zoomFeedback.set(null);
+      }
+    }, ZOOM_FEEDBACK_MS);
+  }
+
+  private clearZoomFeedbackTimer(): void {
+    if (this.zoomFeedbackTimer !== null) {
+      clearTimeout(this.zoomFeedbackTimer);
+      this.zoomFeedbackTimer = null;
+    }
   }
 
   private showToast(message: string, kind: ToastState['kind']): void {

@@ -1433,4 +1433,227 @@ describe('AppComponent (flujo integrado Fase 2)', () => {
       themed.destroy();
     });
   });
+
+  describe('zoom estilo VS Code', () => {
+    function pressKey(init: KeyboardEventInit): KeyboardEvent {
+      const event = new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      document.dispatchEvent(event);
+      return event;
+    }
+
+    async function initEmpty(): Promise<void> {
+      ipc.getAppConfig.mockResolvedValue(makeConfig());
+      ipc.scanWorkspace.mockResolvedValue([]);
+      fixture.detectChanges();
+      await flushAsync();
+      fixture.detectChanges();
+    }
+
+    it('aplica 100% al iniciar y responde a Ctrl + +, Ctrl + -, Ctrl + 0 y sus teclas numéricas', async () => {
+      await initEmpty();
+
+      expect(document.documentElement.style.zoom).toBe('1');
+
+      const plus = pressKey({ key: '+', code: 'Equal', ctrlKey: true });
+      fixture.detectChanges();
+      expect(plus.defaultPrevented).toBe(true);
+      expect(document.documentElement.style.zoom).toBe('1.1');
+      expect(localStorage.getItem('markboard_zoom_level')).toBe('1.1');
+      expect(fixture.nativeElement.textContent).toContain('110%');
+
+      pressKey({ key: '+', code: 'NumpadAdd', ctrlKey: true });
+      fixture.detectChanges();
+      expect(document.documentElement.style.zoom).toBe('1.2');
+
+      const minus = pressKey({ key: '-', code: 'NumpadSubtract', ctrlKey: true });
+      fixture.detectChanges();
+      expect(minus.defaultPrevented).toBe(true);
+      expect(document.documentElement.style.zoom).toBe('1.1');
+
+      pressKey({ key: '-', code: 'Minus', ctrlKey: true });
+      fixture.detectChanges();
+      expect(document.documentElement.style.zoom).toBe('1');
+
+      pressKey({ key: '+', code: 'Equal', ctrlKey: true });
+      pressKey({ key: '+', code: 'Equal', ctrlKey: true });
+      fixture.detectChanges();
+      expect(document.documentElement.style.zoom).toBe('1.2');
+
+      const reset = pressKey({ key: 'Insert', code: 'Numpad0', ctrlKey: true });
+      fixture.detectChanges();
+      expect(reset.defaultPrevented).toBe(true);
+      expect(document.documentElement.style.zoom).toBe('1');
+      expect(localStorage.getItem('markboard_zoom_level')).toBe('1');
+      expect(fixture.nativeElement.textContent).toContain('100%');
+    });
+
+    it('limita el zoom al rango 70%-150% en pasos de 0.1', async () => {
+      await initEmpty();
+
+      for (let i = 0; i < 20; i += 1) {
+        pressKey({ key: '=', code: 'Equal', ctrlKey: true });
+      }
+      fixture.detectChanges();
+      expect(document.documentElement.style.zoom).toBe('1.5');
+      expect(localStorage.getItem('markboard_zoom_level')).toBe('1.5');
+      expect(fixture.nativeElement.textContent).toContain('150%');
+
+      for (let i = 0; i < 40; i += 1) {
+        pressKey({ key: '-', code: 'Minus', ctrlKey: true });
+      }
+      fixture.detectChanges();
+      expect(document.documentElement.style.zoom).toBe('0.7');
+      expect(localStorage.getItem('markboard_zoom_level')).toBe('0.7');
+      expect(fixture.nativeElement.textContent).toContain('70%');
+    });
+
+    it('ajusta el zoom con Ctrl + rueda y evita el scroll nativo', async () => {
+      await initEmpty();
+
+      // happy-dom no expone `ctrlKey` en WheelEvent; se define para simular el navegador real.
+      const makeWheel = (deltaY: number, ctrlKey: boolean): WheelEvent => {
+        const event = new WheelEvent('wheel', {
+          deltaY,
+          bubbles: true,
+          cancelable: true,
+        });
+        Object.defineProperty(event, 'ctrlKey', { value: ctrlKey });
+        return event;
+      };
+
+      const wheelIn = makeWheel(-100, true);
+      window.dispatchEvent(wheelIn);
+      fixture.detectChanges();
+      expect(wheelIn.defaultPrevented).toBe(true);
+      expect(document.documentElement.style.zoom).toBe('1.1');
+      expect(localStorage.getItem('markboard_zoom_level')).toBe('1.1');
+
+      const wheelOut = makeWheel(100, true);
+      window.dispatchEvent(wheelOut);
+      fixture.detectChanges();
+      expect(wheelOut.defaultPrevented).toBe(true);
+      expect(document.documentElement.style.zoom).toBe('1');
+
+      const wheelWithoutCtrl = makeWheel(-100, false);
+      window.dispatchEvent(wheelWithoutCtrl);
+      fixture.detectChanges();
+      expect(wheelWithoutCtrl.defaultPrevented).toBe(false);
+      expect(document.documentElement.style.zoom).toBe('1');
+    });
+
+    it('restaura el zoom guardado en localStorage al iniciar', async () => {
+      fixture.destroy();
+      document.documentElement.style.zoom = '';
+      localStorage.setItem('markboard_zoom_level', '1.3');
+      ipc.getAppConfig.mockResolvedValue(makeConfig());
+      ipc.scanWorkspace.mockResolvedValue([]);
+
+      const restored = TestBed.createComponent(AppComponent);
+      restored.detectChanges();
+      await flushAsync();
+      restored.detectChanges();
+
+      expect(document.documentElement.style.zoom).toBe('1.3');
+      expect(restored.componentInstance.zoom()).toBe(1.3);
+      restored.destroy();
+    });
+
+    it('muestra en el header los botones de zoom y el porcentaje actual', async () => {
+      await initEmpty();
+
+      const group = fixture.nativeElement.querySelector(
+        'header [aria-label="Controles de zoom"]',
+      ) as HTMLElement | null;
+      expect(group).not.toBeNull();
+      const minus = group!.querySelector(
+        'button[aria-label="Alejar zoom"]',
+      ) as HTMLButtonElement;
+      const reset = group!.querySelector(
+        'button[aria-label="Restablecer zoom al 100%"]',
+      ) as HTMLButtonElement;
+      const plus = group!.querySelector(
+        'button[aria-label="Acercar zoom"]',
+      ) as HTMLButtonElement;
+
+      expect(reset.textContent?.trim()).toBe('100%');
+      expect(minus.disabled).toBe(false);
+      expect(plus.disabled).toBe(false);
+
+      plus.click();
+      fixture.detectChanges();
+      expect(reset.textContent?.trim()).toBe('110%');
+      expect(document.documentElement.style.zoom).toBe('1.1');
+      expect(minus.disabled).toBe(false);
+
+      minus.click();
+      fixture.detectChanges();
+      expect(reset.textContent?.trim()).toBe('100%');
+      expect(document.documentElement.style.zoom).toBe('1');
+
+      for (let i = 0; i < 8; i += 1) {
+        plus.click();
+      }
+      fixture.detectChanges();
+      expect(reset.textContent?.trim()).toBe('150%');
+      expect(plus.disabled).toBe(true);
+
+      reset.click();
+      fixture.detectChanges();
+      expect(reset.textContent?.trim()).toBe('100%');
+      expect(document.documentElement.style.zoom).toBe('1');
+    });
+
+    it('usa la API nativa de Tauri (setZoom) cuando corre dentro de Tauri', async () => {
+      fixture.destroy();
+      document.documentElement.style.zoom = '';
+      localStorage.setItem('markboard_zoom_level', '1.2');
+      const invoke = vi.fn().mockResolvedValue(undefined);
+      const host = window as unknown as Record<string, unknown>;
+      host['__TAURI_INTERNALS__'] = {
+        invoke,
+        metadata: {
+          currentWindow: { label: 'main' },
+          currentWebview: { label: 'main' },
+        },
+      };
+      ipc.getAppConfig.mockResolvedValue(makeConfig());
+      ipc.scanWorkspace.mockResolvedValue([]);
+
+      let nativeFixture: ComponentFixture<AppComponent> | null = null;
+      try {
+        nativeFixture = TestBed.createComponent(AppComponent);
+        nativeFixture.detectChanges();
+        await flushAsync();
+        nativeFixture.detectChanges();
+
+        expect(invoke).toHaveBeenCalledWith(
+          'plugin:webview|set_webview_zoom',
+          { label: 'main', value: 1.2 },
+          undefined,
+        );
+        expect(document.documentElement.style.zoom).toBe('');
+
+        const plus = nativeFixture.nativeElement.querySelector(
+          'button[aria-label="Acercar zoom"]',
+        ) as HTMLButtonElement;
+        plus.click();
+        await flushAsync();
+        nativeFixture.detectChanges();
+
+        expect(invoke).toHaveBeenLastCalledWith(
+          'plugin:webview|set_webview_zoom',
+          { label: 'main', value: 1.3 },
+          undefined,
+        );
+        expect(document.documentElement.style.zoom).toBe('');
+      } finally {
+        nativeFixture?.destroy();
+        delete host['__TAURI_INTERNALS__'];
+      }
+    });
+  });
 });
