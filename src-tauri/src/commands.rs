@@ -19,11 +19,11 @@ use crate::fs_utils;
 use crate::models::{
     AddTaskCommentInput, AppConfig, CreateProjectMdInput, CreateProjectMdResult, CreateTaskInput,
     ProjectDirInfo, ProjectSummary, ProjectTasksResult, RemoveTaskCommentInput, RenderPromptInput,
-    TaskItem, TaskPriority, TaskStatus, TemplateSummary, UiPrefs, UpdateTaskInput,
-    UpdateTaskStatusInput,
+    TaskItem, TaskPriority, TaskStatus, TemplateSummary, UiPrefs, UpdateProjectMdInput,
+    UpdateTaskInput, UpdateTaskStatusInput,
 };
 use crate::scanner;
-use crate::surgical_edit::{self, TaskPatch};
+use crate::surgical_edit::{self, ProjectPatch, TaskPatch};
 use crate::templates;
 use crate::AppState;
 
@@ -340,6 +340,152 @@ fn project_dir_name(dir: &Path) -> Result<String, AppError> {
             reason: "no se pudo obtener el nombre de la carpeta".to_string(),
         })?;
     Ok(name.to_string())
+}
+
+/// Edita solo los campos gestionados de `<rootDir>/<projectId>/project.md`
+/// (edición quirúrgica, hash optimista y escritura atómica). Conserva el resto
+/// del archivo intacto y reescanea el índice al terminar.
+pub fn update_project_md_impl(
+    state: &mut AppState,
+    input: UpdateProjectMdInput,
+) -> Result<ProjectSummary, AppError> {
+    let root_dir = state.config.root_dir.clone().ok_or_else(|| AppError::ConfigError {
+        reason: "no hay carpeta raíz configurada".to_string(),
+    })?;
+
+    if !state
+        .index
+        .projects
+        .iter()
+        .any(|project| project.dir_name == input.project_id)
+    {
+        return Err(AppError::NotFound {
+            target: input.project_id,
+        });
+    }
+
+    let root = Path::new(&root_dir);
+    let project_root = fs_utils::resolve_safe_child(root, &input.project_id)?;
+    let project_md = project_root.join("project.md");
+    if !project_md.is_file() {
+        return Err(AppError::NotFound {
+            target: input.project_id,
+        });
+    }
+
+    let bytes = fs::read(&project_md).map_err(|e| AppError::IoError {
+        path: project_md.display().to_string(),
+        reason: e.to_string(),
+    })?;
+
+    let patch = ProjectPatch {
+        nombre: Some(input.nombre),
+        descripcion: Some(input.descripcion),
+        creado: Some(input.creado),
+    };
+    let new_bytes = surgical_edit::patch_project_bytes(
+        &bytes,
+        "project.md",
+        &input.expected_hash,
+        &patch,
+    )?;
+
+    // Validación final con el parser real de `project.md` antes de escribir.
+    let parsed = frontmatter::parse_project_file(&new_bytes, &input.project_id);
+    if let Some(error) = parsed.project_file_error {
+        return Err(AppError::InvalidFrontmatter {
+            path: "project.md".to_string(),
+            reason: error,
+        });
+    }
+
+    let new_hash = fs_utils::sha256_hex(&new_bytes);
+    state.register_self_write(&project_md, &new_hash);
+    if let Err(err) = fs_utils::atomic_write_bytes(&project_md, &new_bytes) {
+        state.remove_self_write(&project_md);
+        return Err(err);
+    }
+
+    state.index = scanner::scan_workspace(root)?;
+    state
+        .index
+        .projects
+        .iter()
+        .find(|project| project.dir_name == input.project_id)
+        .map(|project| project.summary())
+        .ok_or_else(|| AppError::NotFound {
+            target: input.project_id,
+        })
+}
+
+/// Elimina de forma segura la carpeta de un proyecto dentro de `rootDir`
+/// (`<rootDir>/<projectId>/`) y devuelve los proyectos restantes.
+/// Rechaza rutas absolutas, `..`, la raíz misma y carpetas sin `project.md`.
+pub fn delete_project_dir_impl(
+    state: &mut AppState,
+    project_id: &str,
+) -> Result<Vec<ProjectSummary>, AppError> {
+    let root_dir = state.config.root_dir.clone().ok_or_else(|| AppError::ConfigError {
+        reason: "no hay carpeta raíz configurada".to_string(),
+    })?;
+
+    let trimmed = project_id.trim();
+    if trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed == "_plantillas"
+        || trimmed.starts_with('.')
+        || trimmed.contains(['/', '\\'])
+    {
+        return Err(AppError::InvalidInput {
+            field: "projectId".to_string(),
+            reason: format!("identificador de proyecto inválido: '{project_id}'"),
+        });
+    }
+
+    let root = Path::new(&root_dir);
+    let target = fs_utils::resolve_safe_child(root, trimmed)?;
+    let target_meta = fs::metadata(&target).map_err(|e| AppError::IoError {
+        path: target.display().to_string(),
+        reason: e.to_string(),
+    })?;
+    if !target_meta.is_dir() {
+        return Err(AppError::NotFound {
+            target: trimmed.to_string(),
+        });
+    }
+    if !target.join("project.md").is_file() {
+        return Err(AppError::InvalidInput {
+            field: "projectId".to_string(),
+            reason: format!("'{trimmed}' no es una carpeta de proyecto (falta project.md)"),
+        });
+    }
+
+    let canonical_root = fs::canonicalize(root).map_err(|e| AppError::IoError {
+        path: root.display().to_string(),
+        reason: e.to_string(),
+    })?;
+    let canonical_target = fs::canonicalize(&target).map_err(|e| AppError::IoError {
+        path: target.display().to_string(),
+        reason: e.to_string(),
+    })?;
+    if canonical_target.parent() != Some(canonical_root.as_path()) {
+        return Err(AppError::InvalidInput {
+            field: "projectId".to_string(),
+            reason: "la carpeta del proyecto debe ser hija directa de la raíz".to_string(),
+        });
+    }
+
+    fs::remove_dir_all(&target).map_err(|e| AppError::IoError {
+        path: target.display().to_string(),
+        reason: e.to_string(),
+    })?;
+    state
+        .self_write_cache
+        .retain(|path, _| !path.starts_with(&canonical_target));
+
+    state.index = scanner::scan_workspace(root)?;
+    Ok(state.index.summaries())
 }
 
 /// Escala YAML simple y segura: deja texto plano cuando es inofensivo y lo
@@ -850,6 +996,24 @@ pub fn create_project_md(
     create_project_md_impl(&mut guard, input)
 }
 
+#[tauri::command]
+pub fn update_project_md(
+    state: State<'_, Mutex<AppState>>,
+    input: UpdateProjectMdInput,
+) -> Result<ProjectSummary, AppError> {
+    let mut guard = lock(&state)?;
+    update_project_md_impl(&mut guard, input)
+}
+
+#[tauri::command]
+pub fn delete_project_dir(
+    state: State<'_, Mutex<AppState>>,
+    project_id: String,
+) -> Result<Vec<ProjectSummary>, AppError> {
+    let mut guard = lock(&state)?;
+    delete_project_dir_impl(&mut guard, &project_id)
+}
+
 // --- Helpers -------------------------------------------------------------
 
 fn resolve_config_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
@@ -1051,6 +1215,120 @@ mod tests {
         assert_eq!(parsed.nombre, "Nuevo");
         assert_eq!(parsed.descripcion, None);
         assert_eq!(parsed.creado, None);
+    }
+
+    #[test]
+    fn update_project_md_solo_cambia_metadatos_y_reescanea() {
+        let root = tempfile::tempdir().unwrap();
+        let project_dir = root.path().join("p1");
+        fs::create_dir_all(project_dir.join("tasks")).unwrap();
+        fs::write(
+            project_dir.join("project.md"),
+            "---\nnombre: Viejo\ndescripcion: Desc vieja\ncreado: 2026-12-25\nextra: x\n---\nCuerpo\n",
+        )
+        .unwrap();
+        fs::write(
+            project_dir.join("tasks").join("T-001-demo.md"),
+            "---\nid: T-001\ntitulo: Demo\nestado: pendiente\nprioridad: media\ncreada: 2026-12-25\n---\nbody\n",
+        )
+        .unwrap();
+        let mut state = empty_state(Some(root.path()));
+        let summaries = scan_workspace_impl(&mut state).unwrap();
+        let expected_hash = summaries[0].project_md_hash.clone();
+        let counts_before = summaries[0].task_counts;
+
+        let updated = update_project_md_impl(
+            &mut state,
+            UpdateProjectMdInput {
+                project_id: "p1".to_string(),
+                expected_hash,
+                nombre: "Nuevo".to_string(),
+                descripcion: "Desc nueva".to_string(),
+                creado: "2026-12-29".to_string(),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(updated.nombre, "Nuevo");
+        assert_eq!(updated.descripcion.as_deref(), Some("Desc nueva"));
+        assert_eq!(updated.creado.as_deref(), Some("2026-12-29"));
+        assert_eq!(updated.task_counts, counts_before);
+        assert_eq!(
+            fs::read_to_string(project_dir.join("project.md")).unwrap(),
+            "---\nnombre: Nuevo\ndescripcion: Desc nueva\ncreado: 2026-12-29\nextra: x\n---\nCuerpo\n"
+        );
+        assert_eq!(state.index.projects[0].nombre, "Nuevo");
+        assert_eq!(state.index.projects[0].tasks.len(), 1);
+    }
+
+    #[test]
+    fn update_project_md_rechaza_hash_obsoleto_sin_escribir() {
+        let root = tempfile::tempdir().unwrap();
+        let project_dir = root.path().join("p1");
+        fs::create_dir_all(&project_dir).unwrap();
+        let original = "---\nnombre: Viejo\n---\nbody\n";
+        fs::write(project_dir.join("project.md"), original).unwrap();
+        let mut state = empty_state(Some(root.path()));
+        scan_workspace_impl(&mut state).unwrap();
+
+        let err = update_project_md_impl(
+            &mut state,
+            UpdateProjectMdInput {
+                project_id: "p1".to_string(),
+                expected_hash: "hash-obsoleto".to_string(),
+                nombre: "Nuevo".to_string(),
+                descripcion: String::new(),
+                creado: String::new(),
+            },
+        )
+        .unwrap_err();
+
+        assert_eq!(err.code(), "CONFLICT");
+        assert_eq!(
+            fs::read_to_string(project_dir.join("project.md")).unwrap(),
+            original
+        );
+    }
+
+    #[test]
+    fn delete_project_dir_elimina_carpeta_y_actualiza_indice() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["p1", "p2"] {
+            let dir = root.path().join(name);
+            fs::create_dir_all(dir.join("tasks")).unwrap();
+            fs::write(dir.join("project.md"), format!("---\nnombre: {name}\n---\n")).unwrap();
+        }
+        let mut state = empty_state(Some(root.path()));
+        scan_workspace_impl(&mut state).unwrap();
+
+        let remaining = delete_project_dir_impl(&mut state, "p1").unwrap();
+
+        assert!(!root.path().join("p1").exists());
+        assert!(root.path().join("p2").join("project.md").is_file());
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].dir_name, "p2");
+        assert_eq!(state.index.projects.len(), 1);
+    }
+
+    #[test]
+    fn delete_project_dir_rechaza_traversal_y_carpetas_sin_project_md() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("sin-marcador")).unwrap();
+        fs::write(root.path().join("sin-marcador").join("notas.md"), "no es proyecto").unwrap();
+        let outside = root.path().parent().unwrap().join("markboard-outside-test");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("project.md"), "---\n---\n").unwrap();
+        let mut state = empty_state(Some(root.path()));
+        scan_workspace_impl(&mut state).unwrap();
+
+        let err = delete_project_dir_impl(&mut state, "../markboard-outside-test").unwrap_err();
+        assert_eq!(err.code(), "INVALID_INPUT");
+        assert!(outside.join("project.md").is_file());
+
+        let err = delete_project_dir_impl(&mut state, "sin-marcador").unwrap_err();
+        assert_eq!(err.code(), "INVALID_INPUT");
+        assert!(root.path().join("sin-marcador").is_dir());
+        let _ = fs::remove_dir_all(&outside);
     }
 
     #[test]

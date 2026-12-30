@@ -34,7 +34,9 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     id: 'p1',
     nombre: 'Proyecto 1',
     descripcion: null,
+    creado: null,
     dirName: 'p1',
+    projectMdHash: 'hash-project-md',
     taskCounts: { pendiente: 1, enCurso: 0, enRevision: 0, hecha: 0 },
     errorCount: 0,
     projectFileError: null,
@@ -82,6 +84,8 @@ describe('WorkspaceStore', () => {
   let addTaskComment: ReturnType<typeof vi.fn>;
   let removeTaskComment: ReturnType<typeof vi.fn>;
   let readTaskRaw: ReturnType<typeof vi.fn>;
+  let updateProjectMd: ReturnType<typeof vi.fn>;
+  let deleteProjectDir: ReturnType<typeof vi.fn>;
 
   let store: WorkspaceStore;
 
@@ -99,12 +103,15 @@ describe('WorkspaceStore', () => {
       addTaskComment,
       removeTaskComment,
       readTaskRaw,
+      updateProjectMd,
+      deleteProjectDir,
       pickRootDirectory: vi.fn(),
       normalizeAppError,
     } as unknown as MarkboardIpcService;
   }
 
   beforeEach(() => {
+    localStorage.clear();
     getAppConfig = vi.fn();
     setRootDir = vi.fn();
     updateUiPrefs = vi.fn();
@@ -117,6 +124,8 @@ describe('WorkspaceStore', () => {
     addTaskComment = vi.fn();
     removeTaskComment = vi.fn();
     readTaskRaw = vi.fn();
+    updateProjectMd = vi.fn();
+    deleteProjectDir = vi.fn();
     store = new WorkspaceStore(buildIpc());
   });
 
@@ -167,6 +176,195 @@ describe('WorkspaceStore', () => {
       expect(updateUiPrefs).toHaveBeenCalledWith({ selectedProjectId: 'p2', theme: 'system' });
       expect(getProjectTasks).toHaveBeenCalledWith('p2');
       expect(store.tasks().map((t) => t.id)).toEqual(['T-002']);
+    });
+  });
+
+  describe('acciones por proyecto', () => {
+    it('updateProject actualiza project.md con hash optimista y reescanea', async () => {
+      const project = makeProject();
+      getAppConfig.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: 'p1', theme: 'system' } }),
+      );
+      scanWorkspace.mockResolvedValueOnce([project]);
+      getProjectTasks.mockResolvedValueOnce(makeTasksResult([], project));
+      await store.init();
+
+      const updated = makeProject({
+        nombre: 'Proyecto renombrado',
+        descripcion: 'Nueva',
+        creado: '2026-12-29',
+        projectMdHash: 'hash-nuevo',
+      });
+      const input = {
+        projectId: 'p1',
+        expectedHash: 'hash-project-md',
+        nombre: 'Proyecto renombrado',
+        descripcion: 'Nueva',
+        creado: '2026-12-29',
+      };
+      updateProjectMd.mockResolvedValue(updated);
+      scanWorkspace.mockResolvedValueOnce([updated]);
+
+      const result = await store.updateProject(input);
+
+      expect(updateProjectMd).toHaveBeenCalledWith(input);
+      expect(scanWorkspace).toHaveBeenCalledTimes(2);
+      expect(result).toEqual(updated);
+      expect(store.projects()).toEqual([updated]);
+      expect(store.error()).toBeNull();
+    });
+
+    it('updateProject expone errores de IPC sin modificar la lista', async () => {
+      const project = makeProject();
+      getAppConfig.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: 'p1', theme: 'system' } }),
+      );
+      scanWorkspace.mockResolvedValue([project]);
+      getProjectTasks.mockResolvedValue(makeTasksResult([], project));
+      await store.init();
+      updateProjectMd.mockRejectedValue({
+        code: 'CONFLICT',
+        message: 'El archivo fue modificado externamente antes de guardar.',
+        details: null,
+      });
+
+      const result = await store.updateProject({
+        projectId: 'p1',
+        expectedHash: 'hash-project-md',
+        nombre: 'Otro',
+        descripcion: '',
+        creado: '',
+      });
+
+      expect(result).toBeNull();
+      expect(store.error()?.code).toBe('CONFLICT');
+      expect(store.projects()).toEqual([project]);
+    });
+
+    it('hideProject guarda la ruta en localStorage, filtra la lista y selecciona otro', async () => {
+      const p1 = makeProject({ id: 'p1', dirName: 'p1' });
+      const p2 = makeProject({ id: 'p2', dirName: 'p2', nombre: 'Proyecto 2' });
+      getAppConfig.mockResolvedValue(
+        makeConfig({
+          rootDir: 'C:\\MisProyectos',
+          uiPrefs: { selectedProjectId: 'p1', theme: 'system' },
+        }),
+      );
+      scanWorkspace.mockResolvedValue([p1, p2]);
+      getProjectTasks.mockResolvedValueOnce(makeTasksResult([], p1));
+      await store.init();
+
+      getProjectTasks.mockResolvedValueOnce(makeTasksResult([], p2));
+      updateUiPrefs.mockResolvedValue(
+        makeConfig({
+          rootDir: 'C:\\MisProyectos',
+          uiPrefs: { selectedProjectId: 'p2', theme: 'system' },
+        }),
+      );
+
+      await store.hideProject('p1');
+
+      expect(store.projects()).toEqual([p2]);
+      expect(store.selectedProjectId()).toBe('p2');
+      expect(updateUiPrefs).toHaveBeenCalledWith({
+        selectedProjectId: 'p2',
+        theme: 'system',
+      });
+      const stored = JSON.parse(
+        localStorage.getItem('markboard_hidden_projects') ?? '[]',
+      ) as string[];
+      expect(stored).toEqual(['C:/MisProyectos/p1']);
+    });
+
+    it('hideProject del único proyecto activo deja el tablero vacío', async () => {
+      const p1 = makeProject();
+      getAppConfig.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: 'p1', theme: 'system' } }),
+      );
+      scanWorkspace.mockResolvedValue([p1]);
+      getProjectTasks.mockResolvedValueOnce(makeTasksResult([makeTask()], p1));
+      await store.init();
+      updateUiPrefs.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: null, theme: 'system' } }),
+      );
+
+      await store.hideProject('p1');
+
+      expect(store.projects()).toEqual([]);
+      expect(store.selectedProjectId()).toBeNull();
+      expect(store.tasks()).toEqual([]);
+      expect(updateUiPrefs).toHaveBeenCalledWith({
+        selectedProjectId: null,
+        theme: 'system',
+      });
+    });
+
+    it('deleteProject elimina en disco y selecciona automáticamente otro proyecto', async () => {
+      const p1 = makeProject({ id: 'p1', dirName: 'p1' });
+      const p2 = makeProject({ id: 'p2', dirName: 'p2', nombre: 'Proyecto 2' });
+      getAppConfig.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: 'p1', theme: 'system' } }),
+      );
+      scanWorkspace.mockResolvedValue([p1, p2]);
+      getProjectTasks.mockResolvedValueOnce(makeTasksResult([], p1));
+      await store.init();
+
+      deleteProjectDir.mockResolvedValue([p2]);
+      getProjectTasks.mockResolvedValueOnce(makeTasksResult([], p2));
+      updateUiPrefs.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: 'p2', theme: 'system' } }),
+      );
+
+      const deleted = await store.deleteProject('p1');
+
+      expect(deleted).toBe(true);
+      expect(deleteProjectDir).toHaveBeenCalledWith('p1');
+      expect(store.projects()).toEqual([p2]);
+      expect(store.selectedProjectId()).toBe('p2');
+      expect(getProjectTasks).toHaveBeenCalledWith('p2');
+    });
+
+    it('deleteProject del único proyecto deja selección y tablero vacíos', async () => {
+      const p1 = makeProject();
+      getAppConfig.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: 'p1', theme: 'system' } }),
+      );
+      scanWorkspace.mockResolvedValue([p1]);
+      getProjectTasks.mockResolvedValueOnce(makeTasksResult([makeTask()], p1));
+      await store.init();
+      deleteProjectDir.mockResolvedValue([]);
+      updateUiPrefs.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: null, theme: 'system' } }),
+      );
+
+      const deleted = await store.deleteProject('p1');
+
+      expect(deleted).toBe(true);
+      expect(store.projects()).toEqual([]);
+      expect(store.selectedProjectId()).toBeNull();
+      expect(store.tasks()).toEqual([]);
+      expect(store.taskErrors()).toEqual([]);
+    });
+
+    it('deleteProject captura errores de IPC', async () => {
+      const p1 = makeProject();
+      getAppConfig.mockResolvedValue(
+        makeConfig({ uiPrefs: { selectedProjectId: 'p1', theme: 'system' } }),
+      );
+      scanWorkspace.mockResolvedValue([p1]);
+      getProjectTasks.mockResolvedValue(makeTasksResult([], p1));
+      await store.init();
+      deleteProjectDir.mockRejectedValue({
+        code: 'IO_ERROR',
+        message: 'acceso denegado',
+        details: null,
+      });
+
+      const deleted = await store.deleteProject('p1');
+
+      expect(deleted).toBe(false);
+      expect(store.error()?.message).toBe('acceso denegado');
+      expect(store.projects()).toEqual([p1]);
     });
   });
 

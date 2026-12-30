@@ -14,6 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::AppError;
+use crate::frontmatter::is_valid_iso_date;
 use crate::fs_utils::{
     atomic_write_bytes, normalize_eol, sha256_hex, slugify_title, split_bom_and_detect_eol,
     split_frontmatter, UTF8_BOM,
@@ -32,6 +33,15 @@ pub struct TaskPatch {
     pub estado: Option<TaskStatus>,
     pub prioridad: Option<TaskPriority>,
     pub body: Option<String>,
+}
+
+/// Campos editables de `project.md` (`nombre`, `descripcion`, `creado`).
+/// `None` deja el campo intacto; `Some("")` en `descripcion`/`creado` lo elimina.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProjectPatch {
+    pub nombre: Option<String>,
+    pub descripcion: Option<String>,
+    pub creado: Option<String>,
 }
 
 /// Aplica `patch` a `original` y devuelve los nuevos bytes, sin escribir a
@@ -160,6 +170,300 @@ pub fn patch_task_bytes(
     }
 
     Ok(out)
+}
+
+/// Aplica `patch` a `project.md` y devuelve los nuevos bytes sin escribir a
+/// disco. Conserva BOM, EOL, campos extra, comentarios inline, orden de claves
+/// y cuerpo; si el archivo no tiene frontmatter, lo antepone sin tocar el resto.
+pub fn patch_project_bytes(
+    original: &[u8],
+    ruta: &str,
+    expected_hash: &str,
+    patch: &ProjectPatch,
+) -> Result<Vec<u8>, AppError> {
+    // 1. Verificación optimista del hash (Regla 2).
+    let current_hash = sha256_hex(original);
+    if current_hash != expected_hash {
+        return Err(AppError::Conflict {
+            path: ruta.to_string(),
+            expected_hash: expected_hash.to_string(),
+            current_hash,
+        });
+    }
+
+    // 2. Separar BOM, EOL y bloques sin normalizar bytes (Regla 10).
+    let (has_bom, eol, text) =
+        split_bom_and_detect_eol(original).map_err(|e| attach_path(e, ruta))?;
+    let dominant_eol: &str = match eol {
+        EolStyle::Lf => "\n",
+        EolStyle::Crlf => "\r\n",
+    };
+
+    // 3. Validar entradas antes de tocar el archivo.
+    let nombre = match &patch.nombre {
+        Some(v) => Some(validate_project_nombre(v)?),
+        None => None,
+    };
+    let descripcion = match &patch.descripcion {
+        Some(v) => Some(validate_project_optional_text("descripcion", v)?),
+        None => None,
+    };
+    let creado = match &patch.creado {
+        Some(v) => Some(validate_project_creado(v)?),
+        None => None,
+    };
+
+    // Sin frontmatter: se antepone uno nuevo (LF/CRLF dominante y BOM actuales)
+    // conservando el contenido existente como cuerpo intacto.
+    if !starts_with_frontmatter_delimiter(text) {
+        let mut lines: Vec<String> = Vec::new();
+        if let Some(n) = &nombre {
+            lines.push(format!("nombre: {}{}", format_scalar(n), dominant_eol));
+        }
+        if let Some(Some(d)) = &descripcion {
+            lines.push(format!("descripcion: {}{}", format_scalar(d), dominant_eol));
+        }
+        if let Some(Some(c)) = &creado {
+            lines.push(format!("creado: {}{}", format_scalar(c), dominant_eol));
+        }
+        if lines.is_empty() {
+            return Ok(original.to_vec());
+        }
+        verify_project_patch(
+            &lines,
+            ruta,
+            nombre.as_deref(),
+            descripcion.as_ref(),
+            creado.as_ref(),
+        )?;
+
+        let mut out = Vec::with_capacity(original.len() + 64);
+        if has_bom {
+            out.extend_from_slice(&UTF8_BOM);
+        }
+        out.extend_from_slice(format!("---{dominant_eol}").as_bytes());
+        for line in &lines {
+            out.extend_from_slice(line.as_bytes());
+        }
+        out.extend_from_slice(format!("---{dominant_eol}").as_bytes());
+        out.extend_from_slice(text.as_bytes());
+        return Ok(out);
+    }
+
+    // 4. Frontmatter existente: validar antes de parchear (Regla 5/7).
+    let parts = split_frontmatter(text).map_err(|e| attach_path(e, ruta))?;
+    let fm_str: String = parts.frontmatter_lines.concat();
+    if !fm_str.trim().is_empty() {
+        serde_saphyr::from_str::<serde_json::Value>(&fm_str).map_err(|e| {
+            AppError::InvalidFrontmatter {
+                path: ruta.to_string(),
+                reason: format!("frontmatter inválido: {e}"),
+            }
+        })?;
+    }
+
+    let fm_lines = &parts.frontmatter_lines;
+    let mut new_lines: Vec<String> = Vec::with_capacity(fm_lines.len() + 3);
+    let mut found_nombre = false;
+    let mut found_descripcion = false;
+    let mut found_creado = false;
+
+    for (idx, line) in fm_lines.iter().enumerate() {
+        let Some(parsed) = parse_top_level(line) else {
+            new_lines.push((*line).to_string());
+            continue;
+        };
+
+        match parsed.key {
+            "nombre" if nombre.is_some() => {
+                ensure_scalar_editable(
+                    parsed.value,
+                    &fm_lines[idx + 1..],
+                    "nombre",
+                    ruta,
+                )?;
+                found_nombre = true;
+                let value = format_scalar(nombre.as_deref().unwrap());
+                new_lines.push(rebuild_line(&parsed, &value));
+            }
+            "descripcion" if descripcion.is_some() => {
+                ensure_scalar_editable(
+                    parsed.value,
+                    &fm_lines[idx + 1..],
+                    "descripcion",
+                    ruta,
+                )?;
+                found_descripcion = true;
+                if let Some(Some(value)) = &descripcion {
+                    new_lines.push(rebuild_line(&parsed, &format_scalar(value)));
+                }
+            }
+            "creado" if creado.is_some() => {
+                ensure_scalar_editable(
+                    parsed.value,
+                    &fm_lines[idx + 1..],
+                    "creado",
+                    ruta,
+                )?;
+                found_creado = true;
+                if let Some(Some(value)) = &creado {
+                    new_lines.push(rebuild_line(&parsed, &format_scalar(value)));
+                }
+            }
+            _ => new_lines.push((*line).to_string()),
+        }
+    }
+
+    if let Some(n) = &nombre {
+        if !found_nombre {
+            insert_project_field(&mut new_lines, "nombre", n, dominant_eol);
+        }
+    }
+    if let Some(Some(d)) = &descripcion {
+        if !found_descripcion {
+            insert_project_field(&mut new_lines, "descripcion", d, dominant_eol);
+        }
+    }
+    if let Some(Some(c)) = &creado {
+        if !found_creado {
+            insert_project_field(&mut new_lines, "creado", c, dominant_eol);
+        }
+    }
+
+    verify_project_patch(
+        &new_lines,
+        ruta,
+        nombre.as_deref(),
+        descripcion.as_ref(),
+        creado.as_ref(),
+    )?;
+
+    // 5. Reensamblar bytes: [bom?] + open_delim + frontmatter + close_delim + body.
+    let mut out = Vec::with_capacity(original.len() + 16);
+    if has_bom {
+        out.extend_from_slice(&UTF8_BOM);
+    }
+    out.extend_from_slice(parts.open_delim.as_bytes());
+    for line in &new_lines {
+        out.extend_from_slice(line.as_bytes());
+    }
+    out.extend_from_slice(parts.close_delim.as_bytes());
+    out.extend_from_slice(parts.body.as_bytes());
+    Ok(out)
+}
+
+fn starts_with_frontmatter_delimiter(text: &str) -> bool {
+    let first_line = text.split('\n').next().unwrap_or("");
+    let trimmed = first_line.trim_end_matches(['\r', '\n']);
+    trimmed
+        .strip_prefix("---")
+        .map(|rest| rest.bytes().all(|b| b == b' ' || b == b'\t'))
+        .unwrap_or(false)
+}
+
+fn validate_project_nombre(value: &str) -> Result<String, AppError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::InvalidInput {
+            field: "nombre".to_string(),
+            reason: "el nombre del proyecto está vacío".to_string(),
+        });
+    }
+    if trimmed.contains(['\r', '\n']) {
+        return Err(AppError::InvalidInput {
+            field: "nombre".to_string(),
+            reason: "el nombre no puede contener saltos de línea".to_string(),
+        });
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_project_optional_text(
+    field: &str,
+    value: &str,
+) -> Result<Option<String>, AppError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.contains(['\r', '\n']) {
+        return Err(AppError::InvalidInput {
+            field: field.to_string(),
+            reason: "el valor no puede contener saltos de línea".to_string(),
+        });
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
+fn validate_project_creado(value: &str) -> Result<Option<String>, AppError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if !is_valid_iso_date(trimmed) {
+        return Err(AppError::InvalidInput {
+            field: "creado".to_string(),
+            reason: format!("creado no es una fecha válida YYYY-MM-DD: {trimmed}"),
+        });
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
+fn insert_project_field(lines: &mut Vec<String>, key: &str, value: &str, eol: &str) {
+    if let Some(last) = lines.last_mut() {
+        if !last.ends_with('\n') {
+            last.push_str(eol);
+        }
+    }
+    lines.push(format!("{key}: {}{eol}", format_scalar(value)));
+}
+
+fn verify_project_patch(
+    lines: &[String],
+    ruta: &str,
+    nombre: Option<&str>,
+    descripcion: Option<&Option<String>>,
+    creado: Option<&Option<String>>,
+) -> Result<(), AppError> {
+    let fm: String = lines.concat();
+    let parsed: serde_json::Value = if fm.trim().is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_saphyr::from_str(&fm).map_err(|e| AppError::UnsupportedYamlFormat {
+            path: ruta.to_string(),
+            field: "frontmatter".to_string(),
+            reason: format!("el frontmatter resultante no es YAML válido: {e}"),
+        })?
+    };
+
+    if let Some(n) = nombre {
+        verify_scalar(&parsed, "nombre", n, ruta)?;
+    }
+    verify_optional_project_scalar(&parsed, "descripcion", descripcion, ruta)?;
+    verify_optional_project_scalar(&parsed, "creado", creado, ruta)?;
+    Ok(())
+}
+
+fn verify_optional_project_scalar(
+    parsed: &serde_json::Value,
+    key: &str,
+    requested: Option<&Option<String>>,
+    ruta: &str,
+) -> Result<(), AppError> {
+    match requested {
+        None => Ok(()),
+        Some(Some(expected)) => verify_scalar(parsed, key, expected, ruta),
+        Some(None) => {
+            if parsed.get(key).is_some_and(|value| !value.is_null()) {
+                return Err(unsupported_yaml(
+                    ruta,
+                    key,
+                    &format!("no se pudo eliminar el campo '{key}'"),
+                ));
+            }
+            Ok(())
+        }
+    }
 }
 
 /// Crea `<project_root>/tasks/<id>-<slug>.md` (con sufijo `-2`, `-3`… ante
@@ -465,10 +769,14 @@ fn verify_scalar(
 /// Formatea un `titulo` como escalar YAML de una línea, envolviéndolo en
 /// comillas dobles cuando es necesario (docs/architecture.md §5.1).
 fn format_titulo(titulo: &str) -> String {
-    if needs_quoting(titulo) {
-        quote_double(titulo)
+    format_scalar(titulo)
+}
+
+fn format_scalar(value: &str) -> String {
+    if needs_quoting(value) {
+        quote_double(value)
     } else {
-        titulo.to_string()
+        value.to_string()
     }
 }
 
@@ -881,6 +1189,115 @@ mod tests {
         let err = run_patch(&original, "tasks/T-001.md", &patch_estado(TaskStatus::Hecha))
             .unwrap_err();
         assert_eq!(err.code(), "INVALID_FRONTMATTER");
+    }
+
+    // --- patch_project_bytes ---------------------------------------------
+
+    #[test]
+    fn project_patch_preserva_bom_crlf_comentarios_campos_extra_y_cuerpo() {
+        let mut original = UTF8_BOM.to_vec();
+        original.extend_from_slice(
+            "---\r\nnombre: Viejo # nota\r\ndescripcion: Desc vieja\r\ncreado: 2026-12-25\r\nresponsable: Ana\r\n---\r\n# Notas\r\nCuerpo intacto.\r\n"
+                .as_bytes(),
+        );
+        let hash = sha256_hex(&original);
+        let patch = ProjectPatch {
+            nombre: Some("Nuevo: Proyecto".to_string()),
+            descripcion: Some("Descripción nueva".to_string()),
+            creado: Some("2026-12-29".to_string()),
+        };
+        let result = patch_project_bytes(&original, "project.md", &hash, &patch).unwrap();
+
+        let mut expected = UTF8_BOM.to_vec();
+        expected.extend_from_slice(
+            "---\r\nnombre: \"Nuevo: Proyecto\" # nota\r\ndescripcion: Descripción nueva\r\ncreado: 2026-12-29\r\nresponsable: Ana\r\n---\r\n# Notas\r\nCuerpo intacto.\r\n"
+                .as_bytes(),
+        );
+        assert_eq!(result, expected);
+    }
+
+    #[test]
+    fn project_patch_inserta_campos_ausentes_y_elimina_opcionales_vacios() {
+        let original = "---\nnombre: Demo\ndescripcion: Quitar\ncreado: 2026-12-25\nextra: 1\n---\nbody\n".as_bytes();
+        let hash = sha256_hex(original);
+        let patch = ProjectPatch {
+            nombre: None,
+            descripcion: Some(String::new()),
+            creado: Some(String::new()),
+        };
+        let result = patch_project_bytes(original, "project.md", &hash, &patch).unwrap();
+        assert_eq!(
+            String::from_utf8(result).unwrap(),
+            "---\nnombre: Demo\nextra: 1\n---\nbody\n"
+        );
+
+        let plain = "---\n---\nbody\n".as_bytes();
+        let hash = sha256_hex(plain);
+        let patch = ProjectPatch {
+            nombre: Some("Proyecto".to_string()),
+            descripcion: Some("Desc".to_string()),
+            creado: Some("2026-12-29".to_string()),
+        };
+        let result = patch_project_bytes(plain, "project.md", &hash, &patch).unwrap();
+        assert_eq!(
+            String::from_utf8(result).unwrap(),
+            "---\nnombre: Proyecto\ndescripcion: Desc\ncreado: 2026-12-29\n---\nbody\n"
+        );
+    }
+
+    #[test]
+    fn project_patch_antepone_frontmatter_sin_tocar_cuerpo_sin_frontmatter() {
+        let mut original = UTF8_BOM.to_vec();
+        original.extend_from_slice("Notas libres\r\nMás notas\r\n".as_bytes());
+        let hash = sha256_hex(&original);
+        let patch = ProjectPatch {
+            nombre: Some("Proyecto".to_string()),
+            descripcion: Some("Descripción".to_string()),
+            creado: Some(String::new()),
+        };
+        let result = patch_project_bytes(&original, "project.md", &hash, &patch).unwrap();
+
+        let mut expected = UTF8_BOM.to_vec();
+        expected.extend_from_slice(
+            "---\r\nnombre: Proyecto\r\ndescripcion: Descripción\r\n---\r\nNotas libres\r\nMás notas\r\n"
+                .as_bytes(),
+        );
+        assert_eq!(result, expected);
+    }
+
+    #[test]
+    fn project_patch_rechaza_conflicto_y_frontmatter_invalido_o_fecha_invalida() {
+        let original = "---\nnombre: Demo\n---\nbody\n".as_bytes();
+        let hash = sha256_hex(original);
+        let patch = ProjectPatch::default();
+        let err = patch_project_bytes(original, "project.md", "otro-hash", &patch).unwrap_err();
+        assert_eq!(err.code(), "CONFLICT");
+
+        let broken = "---\nnombre: [roto\n".as_bytes();
+        let broken_hash = sha256_hex(broken);
+        let err = patch_project_bytes(
+            broken,
+            "project.md",
+            &broken_hash,
+            &ProjectPatch {
+                nombre: Some("Nuevo".to_string()),
+                ..ProjectPatch::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_FRONTMATTER");
+
+        let err = patch_project_bytes(
+            original,
+            "project.md",
+            &hash,
+            &ProjectPatch {
+                creado: Some("2026-02-30".to_string()),
+                ..ProjectPatch::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_INPUT");
     }
 
     // --- create_task_file -------------------------------------------------

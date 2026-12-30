@@ -29,6 +29,7 @@ import type {
   RenderPromptInput,
   TaskItem,
   TemplateSummary,
+  UpdateProjectMdInput,
   UiPrefs,
   UpdateTaskInput,
   UpdateTaskStatusInput,
@@ -74,6 +75,16 @@ export class MarkboardIpcService {
   /** Crea `project.md` (y opcionalmente `tasks/`) en la carpeta indicada. */
   createProjectMd(input: CreateProjectMdInput): Promise<CreateProjectMdResult> {
     return this.call<CreateProjectMdResult>('create_project_md', { input });
+  }
+
+  /** Edita solo `nombre`, `descripcion` y `creado` de `project.md`. */
+  updateProjectMd(input: UpdateProjectMdInput): Promise<ProjectSummary> {
+    return this.call<ProjectSummary>('update_project_md', { input });
+  }
+
+  /** Elimina la carpeta del proyecto en disco y devuelve los proyectos restantes. */
+  deleteProjectDir(projectId: string): Promise<ProjectSummary[]> {
+    return this.call<ProjectSummary[]>('delete_project_dir', { projectId });
   }
 
   createTask(input: CreateTaskInput): Promise<TaskItem> {

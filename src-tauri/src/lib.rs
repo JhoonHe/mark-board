@@ -110,6 +110,8 @@ pub fn run() {
             commands::render_prompt,
             commands::inspect_project_dir,
             commands::create_project_md,
+            commands::update_project_md,
+            commands::delete_project_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

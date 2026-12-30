@@ -26,6 +26,7 @@ import { KanbanBoardComponent } from './features/board/kanban-board.component';
 import { TaskCommentsComponent } from './features/comments/task-comments.component';
 import { HelpModalComponent } from './features/help/help-modal.component';
 import { ProjectListComponent } from './features/projects/project-list.component';
+import type { ProjectListToast } from './features/projects/project-list.component';
 import { TaskModalComponent } from './features/task-modal/task-modal.component';
 import type { TaskModalMode } from './features/task-modal/task-modal.component';
 import { IconComponent } from './shared/icon.component';
@@ -309,7 +310,10 @@ function readStoredTheme(): Theme {
               <span>Nuevo proyecto</span>
             </button>
           </div>
-          <app-project-list class="block min-h-0 flex-1" />
+          <app-project-list
+            class="block min-h-0 flex-1"
+            (notify)="onProjectToast($event)"
+          />
           <footer
             class="flex shrink-0 items-center gap-2 border-t border-neutral-200 px-3 py-2 dark:border-night-border"
           >
@@ -722,6 +726,10 @@ export class AppComponent implements OnInit, OnDestroy {
     if (id !== '' && projectId !== null) {
       this.promptsStore.selectTemplateForProject(projectId, id);
     }
+  }
+
+  onProjectToast(event: ProjectListToast): void {
+    this.showToast(event.message, event.kind);
   }
 
   onQuickFilterInput(event: Event): void {

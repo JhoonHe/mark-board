@@ -90,7 +90,11 @@ pub struct ProjectSummary {
     /// De `project.md` o fallback a `dirName`.
     pub nombre: String,
     pub descripcion: Option<String>,
+    /// Fecha `YYYY-MM-DD` declarada en `project.md`, si existe.
+    pub creado: Option<String>,
     pub dir_name: String,
+    /// SHA-256 de los bytes crudos de `project.md` (edición optimista).
+    pub project_md_hash: String,
     pub task_counts: TaskCounts,
     /// Cantidad de `TaskErrorItem` + 1 si `project_file_error` no es `null`.
     pub error_count: u32,
@@ -243,6 +247,19 @@ pub struct CreateProjectMdResult {
     pub nombre: String,
     pub created_tasks_dir: bool,
     pub overwritten: bool,
+}
+
+/// Entrada para editar solo los metadatos de `project.md`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProjectMdInput {
+    pub project_id: String,
+    pub expected_hash: String,
+    pub nombre: String,
+    /// Cadena vacía elimina el campo `descripcion`.
+    pub descripcion: String,
+    /// Cadena vacía elimina el campo `creado`; si no, fecha `YYYY-MM-DD`.
+    pub creado: String,
 }
 
 /// Resumen de una plantilla de prompt (`_plantillas/*.md`), Fase 3.

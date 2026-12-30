@@ -30,7 +30,11 @@ export interface ProjectSummary {
   /** De `project.md` o fallback a `dirName`. */
   nombre: string;
   descripcion: string | null;
+  /** Fecha `YYYY-MM-DD` declarada en `project.md`, si existe. */
+  creado: string | null;
   dirName: string;
+  /** SHA-256 de los bytes crudos de `project.md` (edición optimista). */
+  projectMdHash: string;
   taskCounts: TaskCounts;
   /** Cantidad de `TaskErrorItem` + 1 si `projectFileError` no es `null`. */
   errorCount: number;
@@ -104,6 +108,17 @@ export interface CreateProjectMdResult {
   nombre: string;
   createdTasksDir: boolean;
   overwritten: boolean;
+}
+
+/** Entrada para editar solo los metadatos de `project.md`. */
+export interface UpdateProjectMdInput {
+  projectId: string;
+  expectedHash: string;
+  nombre: string;
+  /** Cadena vacía elimina el campo `descripcion`. */
+  descripcion: string;
+  /** Cadena vacía elimina el campo `creado`; si no, fecha `YYYY-MM-DD`. */
+  creado: string;
 }
 
 export interface CreateTaskInput {

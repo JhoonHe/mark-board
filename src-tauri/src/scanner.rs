@@ -30,6 +30,8 @@ pub struct ProjectIndex {
     pub dir_name: String,
     pub nombre: String,
     pub descripcion: Option<String>,
+    pub creado: Option<String>,
+    pub project_md_hash: String,
     /// Tareas válidas, ordenadas por `prioridad` y luego por `id`.
     pub tasks: Vec<TaskItem>,
     /// Errores (frontmatter inválido y colisiones de `id`).
@@ -45,7 +47,9 @@ impl ProjectIndex {
             id: self.dir_name.clone(),
             nombre: self.nombre.clone(),
             descripcion: self.descripcion.clone(),
+            creado: self.creado.clone(),
             dir_name: self.dir_name.clone(),
+            project_md_hash: self.project_md_hash.clone(),
             task_counts: self.task_counts,
             error_count: self.errors.len() as u32
                 + if self.project_file_error.is_some() {
@@ -120,6 +124,7 @@ fn scan_project(project_dir: &Path, dir_name: &str) -> Result<ProjectIndex, AppE
         path: project_md.display().to_string(),
         reason: e.to_string(),
     })?;
+    let project_md_hash = fs_utils::sha256_hex(&project_bytes);
     let parsed = parse_project_file(&project_bytes, dir_name);
 
     // Garantiza `tasks/` y migra automáticamente tareas legadas de `docs/tasks/`
@@ -210,6 +215,8 @@ fn scan_project(project_dir: &Path, dir_name: &str) -> Result<ProjectIndex, AppE
         dir_name: dir_name.to_string(),
         nombre: parsed.nombre,
         descripcion: parsed.descripcion,
+        creado: parsed.creado,
+        project_md_hash,
         tasks: valid,
         errors,
         project_file_error: parsed.project_file_error,
