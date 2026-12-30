@@ -7,6 +7,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  HostListener,
   inject,
   OnDestroy,
   OnInit,
@@ -45,6 +46,7 @@ interface ToastState {
 type Theme = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'markboard-theme';
+const SIDEBAR_STORAGE_KEY = 'markboard-sidebar-open';
 const COPIED_HIGHLIGHT_MS = 1500;
 const TOAST_SUCCESS_MS = 2600;
 const TOAST_ERROR_MS = 4500;
@@ -62,6 +64,21 @@ function readStoredTheme(): Theme {
     // Si localStorage no está disponible, se usa el tema por defecto.
   }
   return 'dark';
+}
+
+function readStoredSidebarOpen(): boolean {
+  try {
+    const stored = localStorage.getItem(SIDEBAR_STORAGE_KEY);
+    if (stored === 'closed') {
+      return false;
+    }
+    if (stored === 'open') {
+      return true;
+    }
+  } catch {
+    // Si localStorage no está disponible, la barra lateral arranca visible.
+  }
+  return true;
 }
 
 @Component({
@@ -82,6 +99,18 @@ function readStoredTheme(): Theme {
         class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-night-border dark:bg-night-panel/95"
       >
         <div class="flex min-w-0 flex-1 items-center gap-2.5">
+          <button
+            type="button"
+            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-transparent text-neutral-400 transition-colors hover:border-neutral-200 hover:bg-neutral-100 hover:text-neutral-700 dark:text-night-muted dark:hover:border-night-card-border dark:hover:bg-night-card dark:hover:text-night-text"
+            [title]="(sidebarOpen() ? 'Ocultar barra lateral' : 'Mostrar barra lateral') + ' (Ctrl+B)'"
+            [attr.aria-label]="sidebarOpen() ? 'Ocultar barra lateral' : 'Mostrar barra lateral'"
+            (click)="toggleSidebar()"
+          >
+            <app-icon
+              [name]="sidebarOpen() ? 'panel-left-close' : 'panel-left-open'"
+              [size]="16"
+            />
+          </button>
           <span
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm"
             aria-hidden="true"
@@ -270,53 +299,61 @@ function readStoredTheme(): Theme {
         </div>
       }
 
-      <div class="flex min-h-0 flex-1">
-        <aside class="flex w-64 shrink-0 flex-col border-r border-neutral-200 bg-white dark:border-night-border dark:bg-night-panel">
-          <div
-            class="flex shrink-0 items-center justify-between border-b border-neutral-200 px-3 py-2.5 dark:border-night-border"
-          >
-            <span
-              class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-night-muted"
+      <div class="flex min-h-0 flex-1 overflow-hidden">
+        <aside
+          class="flex h-full shrink-0 flex-col overflow-hidden border-neutral-200 bg-white transition-[width] duration-200 ease-out dark:border-night-border dark:bg-night-panel"
+          [class.w-64]="sidebarOpen()"
+          [class.w-0]="!sidebarOpen()"
+          [class.border-r]="sidebarOpen()"
+          [attr.aria-hidden]="sidebarOpen() ? null : 'true'"
+          [attr.inert]="sidebarOpen() ? null : ''"
+        >
+          <div class="flex h-full w-64 shrink-0 flex-col overflow-hidden">
+            <div
+              class="flex shrink-0 items-center justify-between border-b border-neutral-200 px-3 py-2.5 dark:border-night-border"
             >
-              <app-icon name="folder-open" [size]="14" />
-              Proyectos
-            </span>
-            <div class="flex items-center gap-1.5">
-              <span class="rounded-full bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-500 dark:bg-night-card dark:text-night-text">
-                {{ projectCount() }}
-              </span>
-              <button
-                type="button"
-                class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:cursor-default disabled:opacity-50 dark:text-night-muted dark:hover:bg-night-card dark:hover:text-night-text"
-                title="Elegir carpeta raíz"
-                aria-label="Elegir carpeta raíz"
-                [disabled]="loading()"
-                (click)="chooseRootDir()"
+              <span
+                class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-night-muted"
               >
                 <app-icon name="folder-open" [size]="14" />
+                Proyectos
+              </span>
+              <div class="flex items-center gap-1.5">
+                <span class="rounded-full bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-500 dark:bg-night-card dark:text-night-text">
+                  {{ projectCount() }}
+                </span>
+                <button
+                  type="button"
+                  class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:cursor-default disabled:opacity-50 dark:text-night-muted dark:hover:bg-night-card dark:hover:text-night-text"
+                  title="Elegir carpeta raíz"
+                  aria-label="Elegir carpeta raíz"
+                  [disabled]="loading()"
+                  (click)="chooseRootDir()"
+                >
+                  <app-icon name="folder-open" [size]="14" />
+                </button>
+              </div>
+            </div>
+            <div class="shrink-0 px-3 pt-2">
+              <button
+                type="button"
+                class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-default disabled:opacity-50"
+                title="Crear project.md en una carpeta (nuevo proyecto)"
+                aria-label="Nuevo proyecto (crear project.md)"
+                [disabled]="loading()"
+                (click)="openNewProject()"
+              >
+                <app-icon name="plus" [size]="13" />
+                <span>Nuevo proyecto</span>
               </button>
             </div>
-          </div>
-          <div class="shrink-0 px-3 pt-2">
-            <button
-              type="button"
-              class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-default disabled:opacity-50"
-              title="Crear project.md en una carpeta (nuevo proyecto)"
-              aria-label="Nuevo proyecto (crear project.md)"
-              [disabled]="loading()"
-              (click)="openNewProject()"
+            <app-project-list
+              class="flex min-h-0 flex-1 flex-col overflow-hidden"
+              (notify)="onProjectToast($event)"
+            />
+            <footer
+              class="flex shrink-0 items-center gap-2 border-t border-neutral-200 px-3 py-2 dark:border-night-border"
             >
-              <app-icon name="plus" [size]="13" />
-              <span>Nuevo proyecto</span>
-            </button>
-          </div>
-          <app-project-list
-            class="block min-h-0 flex-1"
-            (notify)="onProjectToast($event)"
-          />
-          <footer
-            class="flex shrink-0 items-center gap-2 border-t border-neutral-200 px-3 py-2 dark:border-night-border"
-          >
             <button
               type="button"
               class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-50 text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-800 dark:border-night-card-border dark:bg-night-card dark:text-night-muted dark:hover:bg-night-card-hover dark:hover:text-night-text"
@@ -343,7 +380,8 @@ function readStoredTheme(): Theme {
                 {{ shortRootPath() }}
               </span>
             }
-          </footer>
+            </footer>
+          </div>
         </aside>
 
         <main class="min-w-0 flex-1 overflow-hidden p-4">
@@ -549,6 +587,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   /** Tema activo de la interfaz (arranca en oscuro salvo preferencia guardada). */
   readonly theme = signal<Theme>(readStoredTheme());
+  /** Visibilidad de la barra lateral de proyectos (persistida en localStorage). */
+  readonly sidebarOpen = signal<boolean>(readStoredSidebarOpen());
 
   private readonly unlisteners: UnlistenFn[] = [];
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -796,6 +836,33 @@ export class AppComponent implements OnInit, OnDestroy {
     } catch {
       // Si localStorage no está disponible, el tema sigue activo en memoria.
     }
+  }
+
+  toggleSidebar(): void {
+    const next = !this.sidebarOpen();
+    this.sidebarOpen.set(next);
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? 'open' : 'closed');
+    } catch {
+      // Si localStorage no está disponible, el estado sigue activo en memoria.
+    }
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  onDocumentKeydown(event: KeyboardEvent): void {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+      return;
+    }
+    if (event.key.toLowerCase() !== 'b') {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    const tagName = target?.tagName.toLowerCase();
+    if (tagName === 'input' || tagName === 'textarea' || target?.isContentEditable) {
+      return;
+    }
+    event.preventDefault();
+    this.toggleSidebar();
   }
 
   private showToast(message: string, kind: ToastState['kind']): void {

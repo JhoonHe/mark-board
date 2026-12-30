@@ -74,7 +74,7 @@ function readCollapsedProjectIds(): ReadonlySet<string> {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent],
   template: `
-    <nav class="h-full overflow-y-auto p-2" aria-label="Proyectos">
+    <nav class="project-list-scroll min-h-0 flex-1 overflow-y-auto p-2" aria-label="Proyectos">
       @for (project of projects(); track project.id) {
         <div
           class="group relative mb-1.5 rounded-lg border text-neutral-900 transition-colors dark:text-night-text"
